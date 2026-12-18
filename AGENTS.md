@@ -71,15 +71,13 @@ never when the code merely compiles.
 - An undefended base can legitimately lose to the enemy night raid mid-test: a DEFEAT overlay is
   a valid outcome, not a bug.
 
-## House style — lazy senior dev (ponytail)
-
-Follow the philosophy of the `@dietrichgebert/ponytail` skill (opt-in pi package, not installed
-here; its `/ponytail-review` audits a diff as a senior dev would):
+## Coding practices — lazy senior dev
 
 - The smallest change that satisfies the request; reuse an existing helper or module before
   writing a new one; a new file needs a reason no existing file can carry.
-- Laziness applies to code volume, never to validation, error paths, or feedback: invalid actions
-  still toast, ghosts still tint red, saves still guard corrupted data.
+- Laziness applies to code volume only: validation, error paths, security, accessibility and
+  player feedback stay absolute — invalid actions still toast, ghosts still tint red,
+  saves still guard corrupted data.
 - One concept per module; small methods named after the game action (`tryPlace`, `confirmRally`,
   `openPauseMenu`); early returns over nesting; `const` and narrow types; no `any` escapes
   (the one cast in `main.ts` for the debug hook is the exception).
