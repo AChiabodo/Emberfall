@@ -535,7 +535,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       ['Resume', () => this.togglePause(false)],
       ['Save Game', () => { this.saveGame(); this.showToast('Progress saved.'); }],
       ['Load Game', () => this.loadSaved()],
-      ['Restart Skirmish', () => this.scene.restart()],
+      ['Restart Skirmish', () => this.scene.restart({})],
       ['Quit to Menu', () => this.scene.start('Menu')]
     ];
     actions.forEach(([label, cb], i) => {
@@ -1113,7 +1113,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30002);
     btn.on('pointerdown', () => {
       sfx.click();
-      this.scene.restart();
+      this.scene.restart({});
     });
   }
 

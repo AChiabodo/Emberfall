@@ -50,7 +50,7 @@ export class MenuScene extends Phaser.Scene {
     btn.on('pointerdown', () => {
       sfx.resume();
       sfx.click();
-      this.scene.start('Game');
+      this.scene.start('Game', {});
     });
 
     // --- continue button (only when a save exists) ---
