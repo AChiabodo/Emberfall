@@ -16,8 +16,10 @@ export const BUILDING_ART_SIZES: Record<BuildingType, [number, number]> = {
   [BuildingType.Tower]: [16, 22]
 };
 
-/** staggered masonry courses over a stone block */
+/** staggered masonry courses over a solid stone block */
 function masonry(px: Px, x: number, y: number, w: number, h: number): void {
+  // solid body first: masonry alone leaves see-through holes in the wall
+  px.rect(x, y, w, h, PAL.stone.base);
   for (let row = y; row < y + h; row += 4) {
     px.rect(x, row, w, 1, PAL.stone.shadow);
     const off = ((row - y) / 4) % 2 ? 3 : 0;
