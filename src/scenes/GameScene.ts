@@ -34,7 +34,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private targetingNova = false;
   private targetingAttackMove = false;
 
-  private fogG!: Phaser.GameObjects.Graphics;
+  private fogTex!: Phaser.Textures.CanvasTexture;
   private barsG!: Phaser.GameObjects.Graphics;
   private boxG!: Phaser.GameObjects.Graphics;
   private targetG!: Phaser.GameObjects.Graphics;
@@ -57,6 +57,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private toast?: Phaser.GameObjects.Text;
   private toastTimer?: Phaser.Time.TimerEvent;
   private helpOpen = false;
+  private helpOpenedAt = 0;
+  private hintText?: Phaser.GameObjects.Text;
   private helpPanel?: Phaser.GameObjects.GameObject[];
   private gameOverShown = false;
   private attackAlertTimer = 0;
@@ -82,6 +84,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.toastTimer = undefined;
     this.helpOpen = false;
     this.helpPanel = undefined;
+    this.helpOpenedAt = 0;
     this.gameOverShown = false;
     this.attackAlertTimer = 0;
 
@@ -93,7 +96,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const keep = this.world.playerKeep;
     if (keep) this.cam.centerOn(keep.x, keep.y);
 
-    this.fogG = this.add.graphics().setDepth(10000);
+    // soft fog: low-res canvas upscaled with linear filtering => smooth edges
+    if (this.textures.exists('fog')) this.textures.remove('fog');
+    this.fogTex = this.textures.createCanvas('fog', MAP_W, MAP_H)!;
+    this.fogTex.setFilter(Phaser.Textures.FilterMode.LINEAR);
+    this.add.image(0, 0, 'fog').setOrigin(0, 0).setScale(TILE).setDepth(10000);
     this.barsG = this.add.graphics().setDepth(10001);
     this.boxG = this.add.graphics().setDepth(10002);
     this.targetG = this.add.graphics().setDepth(10002);
@@ -139,6 +146,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.updateHUD(dt);
     this.updateNight();
     this.checkGameOver();
+    if (this.hintText) this.hintText.setVisible(this.selected.length === 0);
     if (this.attackAlertTimer > 0) this.attackAlertTimer -= dt;
   }
 
@@ -187,7 +195,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
     sfx.resume();
     if (this.gameOverShown) return;
-    if (this.helpOpen) { this.toggleHelp(false); return; }
+    if (this.helpOpen) {
+      // ignore the very click that opened the panel, else it closes instantly
+      if (this.time.now - this.helpOpenedAt > 300) this.toggleHelp(false);
+      return;
+    }
     if (this.isOverHUD(pointer)) return;
 
     const wx = pointer.x + this.cam.scrollX;
@@ -347,6 +359,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const ty = Phaser.Math.Clamp(Math.floor(wy / TILE) - Math.floor((size - 1) / 2), 0, MAP_H - size);
     this.ghost.setPosition((tx + size / 2) * TILE, (ty + size / 2) * TILE);
     const ok = this.world.canPlace(this.placing, tx, ty);
+    this.ghost.setTint(ok ? 0xffffff : 0xff7777);
     this.ghostBox.clear();
     this.ghostBox.lineStyle(2, ok ? 0x66ff88 : 0xff5555, 0.9);
     this.ghostBox.strokeRect(tx * TILE, ty * TILE, size * TILE, size * TILE);
@@ -433,20 +446,21 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private drawFog(): void {
     if (!this.world.fogDirty) return;
     this.world.fogDirty = false;
-    const g = this.fogG;
-    g.clear();
+    const ctx = this.fogTex.context;
     const fog = this.world.fog;
+    ctx.clearRect(0, 0, MAP_W, MAP_H);
     for (let y = 0; y < MAP_H; y++) {
       for (let x = 0; x < MAP_W; x++) {
         if (!fog.isExplored(x, y)) {
-          g.fillStyle(0x05060a, 1);
-          g.fillRect(x * TILE, y * TILE, TILE, TILE);
+          ctx.fillStyle = '#05060a';
+          ctx.fillRect(x, y, 1, 1);
         } else if (!fog.isVisible(x, y)) {
-          g.fillStyle(0x0a1020, 0.45);
-          g.fillRect(x * TILE, y * TILE, TILE, TILE);
+          ctx.fillStyle = 'rgba(10,16,32,0.55)';
+          ctx.fillRect(x, y, 1, 1);
         }
       }
     }
+    this.fogTex.refresh();
   }
 
   private drawBars(): void {
@@ -545,7 +559,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
     this.phaseIcon = this.add.image(VIEW_W - 260, HUD_TOP / 2, 'icon_sun')
       .setScrollFactor(0).setDepth(20002);
-    this.phaseText = this.add.text(VIEW_W - 246, HUD_TOP / 2, 'DAY', {
+    this.phaseText = this.add.text(VIEW_W - 240, HUD_TOP / 2, 'DAY', {
       fontFamily: 'monospace', fontSize: '14px', color: '#ffd34d'
     }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
 
@@ -564,6 +578,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     // --- bottom panel ---
     this.add.rectangle(VIEW_W / 2, VIEW_H - HUD_BOTTOM / 2, VIEW_W, HUD_BOTTOM, 0x10141f)
       .setScrollFactor(0).setDepth(20001);
+    this.hintText = this.add.text(CMD_X + 4, CMD_Y + 30, 'Select a unit or building to give orders', {
+      fontFamily: 'monospace', fontSize: '12px', color: '#5a6a85'
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
     this.add.rectangle(VIEW_W / 2, VIEW_H - HUD_BOTTOM + 1, VIEW_W, 2, 0x2a3a55)
       .setScrollFactor(0).setDepth(20001);
 
@@ -694,10 +711,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       }
       const units = this.selectedUnits();
       if (units.some(u => u.def.harvest)) {
-        add('bld_barracks_0', 'Barracks', '250g', () => this.startPlacement(BuildingType.Barracks));
-        add('bld_range_0', 'Range', '300g', () => this.startPlacement(BuildingType.Range));
-        add('bld_tower_0', 'Tower', '220g', () => this.startPlacement(BuildingType.Tower));
-        add('bld_keep_0', 'Keep', '500g', () => this.startPlacement(BuildingType.Keep));
+        add('cmd_barracks', 'Barracks', '250g', () => this.startPlacement(BuildingType.Barracks));
+        add('cmd_range', 'Range', '300g', () => this.startPlacement(BuildingType.Range));
+        add('cmd_tower', 'Tower', '220g', () => this.startPlacement(BuildingType.Tower));
+        add('cmd_keep', 'Keep', '500g', () => this.startPlacement(BuildingType.Keep));
       }
       if (units.some(u => !u.def.harvest)) {
         add('icon_attackmove', 'Attack-Move', '', () => this.startAttackMove());
@@ -777,6 +794,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private toggleHelp(force?: boolean): void {
     this.helpOpen = force ?? !this.helpOpen;
+    if (this.helpOpen) this.helpOpenedAt = this.time.now;
     if (this.helpPanel) {
       for (const o of this.helpPanel) o.destroy();
       this.helpPanel = undefined;
@@ -788,7 +806,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const title = this.add.text(VIEW_W / 2, VIEW_H / 2 - 200, 'FIELD MANUAL', {
       fontFamily: 'monospace', fontSize: '24px', color: '#ffd34d'
     }).setOrigin(0.5).setScrollFactor(0).setDepth(20007);
-    const body = this.add.text(VIEW_W / 2 - 350, VIEW_H / 2 - 160, [
+    const body = this.add.text(VIEW_W / 2, VIEW_H / 2 - 176, [
       'LEFT-DRAG  select units      LEFT-CLICK  select one',
       'RIGHT-CLICK  move / attack / harvest gold (with a Worker selected)',
       'WASD, arrows or screen edges  scroll camera',
@@ -798,15 +816,15 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       'TRAIN:  select a building, then use the command card.',
       '',
       'NIGHT:  completed Keeps distill moonstone while night lasts.',
-      '        Nightshades (Keep, night only) see in the dark and hit',
-      '        harder after dusk — but all other vision shrinks.',
-      '        The enemy raids under cover of darkness. Keep torches',
-      '        (Watchtowers) near your workers.',
+      'Nightshades (Keep, night only) see in the dark and hit',
+      'harder after dusk — but all other vision shrinks.',
+      'The enemy raids under cover of darkness. Keep torches',
+      'Watchtowers near your workers.',
       '',
       'WIN:  raze every Night Coven building.'
     ].join('\n'), {
-      fontFamily: 'monospace', fontSize: '14px', color: '#cfe3ff', lineSpacing: 6
-    }).setOrigin(0, 0).setScrollFactor(0).setDepth(20007);
+      fontFamily: 'monospace', fontSize: '14px', color: '#cfe3ff', lineSpacing: 7, align: 'center'
+    }).setOrigin(0.5, 0).setScrollFactor(0).setDepth(20007);
     objs.push(bg, title, body);
     this.helpPanel = objs;
   }
