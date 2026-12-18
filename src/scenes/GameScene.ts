@@ -1030,9 +1030,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     // parchment note: ink text on a parchment strip with brass edge
     const t = this.add.text(0, 0, msg, {
       fontFamily: BODY_FONT, fontSize: '14px', color: '#3a2c1e'
-    }).setOrigin(0.5);
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(20006);
     const bg = this.add.rectangle(0, 0, t.width + 28, t.height + 14, PAL.uiParchment)
-      .setStrokeStyle(1, PAL.uiGoldDim);
+      .setStrokeStyle(1, PAL.uiGoldDim).setScrollFactor(0).setDepth(20005);
     const c = this.add.container(VIEW_W / 2, HUD_TOP + 34, [bg, t])
       .setScrollFactor(0).setDepth(20005).setAlpha(0);
     this.toast = c;
