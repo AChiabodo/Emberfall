@@ -93,8 +93,12 @@ export class Px {
   outline(color: number = PAL.outline): void {
     const img = this.ctx.getImageData(0, 0, this.w, this.h);
     const d = img.data;
+    // Snapshot the silhouette first: writing outline pixels in place would
+    // make each new pixel a "solid" neighbour and flood-fill whole regions.
+    const mask = new Uint8Array(this.w * this.h);
+    for (let p = 0; p < this.w * this.h; p++) mask[p] = d[p * 4 + 3] >= 230 ? 1 : 0;
     const solid = (x: number, y: number): boolean =>
-      x >= 0 && y >= 0 && x < this.w && y < this.h && d[(y * this.w + x) * 4 + 3] >= 230;
+      x >= 0 && y >= 0 && x < this.w && y < this.h && mask[y * this.w + x] === 1;
     const r = (color >> 16) & 0xff, g = (color >> 8) & 0xff, b = color & 0xff;
     for (let y = 0; y < this.h; y++) {
       for (let x = 0; x < this.w; x++) {
