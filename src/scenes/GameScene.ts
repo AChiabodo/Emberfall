@@ -8,9 +8,25 @@ import {
   TILE, MAP_W, MAP_H, WORLD_W, WORLD_H, VIEW_W, VIEW_H,
   HUD_TOP, HUD_BOTTOM, MINIMAP_SIZE,
   Team, Tile, UnitType, BuildingType, UNIT_DEFS, BUILDING_DEFS,
-  MINIMAP_COLORS, NOVA_RADIUS
+  MINIMAP_COLORS, NOVA_RADIUS, SAVE_KEY
 } from '../config';
 import { sfx } from '../utils/audio';
+
+export interface SaveGame {
+  v: 1;
+  seed: number;
+  time: number;
+  day: number;
+  gold: [number, number];
+  moon: [number, number];
+  cam: [number, number];
+  units: Array<{ t: number; m: number; x: number; y: number; hp: number }>;
+  buildings: Array<{
+    t: number; m: number; tx: number; ty: number; hp: number;
+    uc: boolean; cp: number; q: number[]; tp: number;
+    r: { x: number; y: number } | null;
+  }>;
+}
 
 const CMD_X = 210;
 const CMD_Y = VIEW_H - HUD_BOTTOM + 14;
@@ -62,13 +78,17 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private helpPanel?: Phaser.GameObjects.GameObject[];
   private gameOverShown = false;
   private attackAlertTimer = 0;
+  private paused = false;
+  private pausePanel?: Phaser.GameObjects.GameObject[];
+  private targetingRally = false;
+  private worldSeed = 0;
 
   constructor() { super('Game'); }
 
   // ==========================================================
   // Lifecycle
   // ==========================================================
-  create(): void {
+  create(data?: { save?: SaveGame }): void {
     // scene.restart() reuses this instance, so field initializers do not
     // re-run — clear all per-game runtime state or the second match inherits
     // stale selection, a frozen AI (gameOverShown) and broken overlays
@@ -87,14 +107,19 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.helpOpenedAt = 0;
     this.gameOverShown = false;
     this.attackAlertTimer = 0;
+    this.paused = false;
+    this.pausePanel = undefined;
+    this.targetingRally = false;
 
-    this.world = new World(this, this, (Math.random() * 1e9) | 0);
+    this.worldSeed = data?.save ? data.save.seed : (Math.random() * 1e9) | 0;
+    this.world = new World(this, this, this.worldSeed, !!data?.save);
     this.ai = new AIController(this.world);
 
     this.cam = this.cameras.main;
     this.cam.setBounds(0, 0, WORLD_W, WORLD_H);
     const keep = this.world.playerKeep;
-    if (keep) this.cam.centerOn(keep.x, keep.y);
+    if (keep && !data?.save) this.cam.centerOn(keep.x, keep.y);
+    if (data?.save) this.applySave(data.save);
 
     // soft fog: low-res canvas upscaled with linear filtering => smooth edges
     if (this.textures.exists('fog')) this.textures.remove('fog');
@@ -120,7 +145,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       s: Phaser.Input.Keyboard.KeyCodes.S,
       d: Phaser.Input.Keyboard.KeyCodes.D,
       esc: Phaser.Input.Keyboard.KeyCodes.ESC,
-      h: Phaser.Input.Keyboard.KeyCodes.H
+      h: Phaser.Input.Keyboard.KeyCodes.H,
+      pause: Phaser.Input.Keyboard.KeyCodes.P,
+      space: Phaser.Input.Keyboard.KeyCodes.SPACE
     }) as Record<string, Phaser.Input.Keyboard.Key>;
 
     this.input.on('pointerdown', this.onPointerDown, this);
@@ -132,6 +159,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   update(_time: number, delta: number): void {
     const dt = Math.min(delta / 1000, 0.05);
+    if (Phaser.Input.Keyboard.JustDown(this.keys.pause) ||
+        Phaser.Input.Keyboard.JustDown(this.keys.space)) {
+      this.togglePause();
+    }
+    if (this.paused) return;
     this.world.update(dt);
     if (!this.gameOverShown) this.ai.update(dt);
 
@@ -179,7 +211,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private handleKeys(): void {
     if (Phaser.Input.Keyboard.JustDown(this.keys.esc)) {
       if (this.helpOpen) this.toggleHelp(false);
-      else if (this.placing || this.targetingNova || this.targetingAttackMove) this.cancelModes();
+      else if (this.placing !== null || this.targetingNova || this.targetingAttackMove || this.targetingRally) this.cancelModes();
       else this.setSelection([]);
     }
     if (Phaser.Input.Keyboard.JustDown(this.keys.h)) this.toggleHelp();
@@ -195,6 +227,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
     sfx.resume();
     if (this.gameOverShown) return;
+    if (this.paused) return;
     if (this.helpOpen) {
       // ignore the very click that opened the panel, else it closes instantly
       if (this.time.now - this.helpOpenedAt > 300) this.toggleHelp(false);
@@ -206,7 +239,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const wy = pointer.y + this.cam.scrollY;
 
     if (pointer.button === 2) {
-      if (this.placing || this.targetingNova || this.targetingAttackMove) {
+      if (this.placing !== null || this.targetingNova || this.targetingAttackMove || this.targetingRally) {
         this.cancelModes();
         return;
       }
@@ -215,9 +248,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
 
     if (pointer.button === 0) {
-      if (this.placing) { this.tryPlace(wx, wy); return; }
+      if (this.placing !== null) { this.tryPlace(wx, wy); return; }
       if (this.targetingNova) { this.tryNova(wx, wy); return; }
       if (this.targetingAttackMove) { this.confirmAttackMove(wx, wy); return; }
+      if (this.targetingRally) { this.confirmRally(wx, wy); return; }
       this.dragging = true;
       this.dragStart = { x: pointer.x, y: pointer.y };
       this.dragStartWorld = { x: wx, y: wy };
@@ -350,7 +384,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   }
 
   private updateGhost(): void {
-    if (!this.placing || !this.ghost || !this.ghostBox) return;
+    if (this.placing === null || !this.ghost || !this.ghostBox) return;
     const p = this.input.activePointer;
     const wx = p.x + this.cam.scrollX;
     const wy = p.y + this.cam.scrollY;
@@ -366,7 +400,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   }
 
   private tryPlace(wx: number, wy: number): void {
-    if (!this.placing) return;
+    if (this.placing === null) return;
     const size = BUILDING_DEFS[this.placing].size;
     const tx = Phaser.Math.Clamp(Math.floor(wx / TILE) - Math.floor((size - 1) / 2), 0, MAP_W - size);
     const ty = Phaser.Math.Clamp(Math.floor(wy / TILE) - Math.floor((size - 1) / 2), 0, MAP_H - size);
@@ -416,6 +450,112 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (this.ghostBox) { this.ghostBox.destroy(); this.ghostBox = null; }
     this.targetingNova = false;
     this.targetingAttackMove = false;
+    this.targetingRally = false;
+  }
+
+  private startRally(): void {
+    this.targetingRally = true;
+    this.showToast('Choose a rally point — right-click to cancel.');
+  }
+
+  private confirmRally(wx: number, wy: number): void {
+    const b = this.selected.find(e => e.kind === 'building') as Building | undefined;
+    this.targetingRally = false;
+    if (!b) return;
+    b.rally = { x: wx, y: wy };
+    this.showToast('Rally point set — new units will march there.');
+  }
+
+  // ==========================================================
+  // Pause, save & load
+  // ==========================================================
+  private togglePause(force?: boolean): void {
+    this.paused = force ?? !this.paused;
+    if (this.pausePanel) {
+      for (const o of this.pausePanel) o.destroy();
+      this.pausePanel = undefined;
+    }
+    if (!this.paused) return;
+    this.cancelModes();
+    const objs: Phaser.GameObjects.GameObject[] = [];
+    objs.push(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x05060a, 0.65)
+      .setScrollFactor(0).setDepth(30000));
+    objs.push(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 460, 330, 0x10141f, 0.97)
+      .setStrokeStyle(1, 0x3a4a63).setScrollFactor(0).setDepth(30001));
+    objs.push(this.add.text(VIEW_W / 2, VIEW_H / 2 - 120, 'PAUSED', {
+      fontFamily: 'monospace', fontSize: '26px', color: '#ffd34d'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(30002));
+    const actions: Array<[string, () => void]> = [
+      ['Resume', () => this.togglePause(false)],
+      ['Save Game', () => { this.saveGame(); this.showToast('Progress saved.'); }],
+      ['Restart Skirmish', () => this.scene.restart()],
+      ['Quit to Menu', () => this.scene.start('Menu')]
+    ];
+    actions.forEach(([label, cb], i) => {
+      const y = VIEW_H / 2 - 60 + i * 52;
+      const rect = this.add.rectangle(VIEW_W / 2, y, 260, 42, 0x1c2433)
+        .setStrokeStyle(1, 0x3a4a63).setScrollFactor(0).setDepth(30002).setInteractive();
+      const txt = this.add.text(VIEW_W / 2, y, label, {
+        fontFamily: 'monospace', fontSize: '14px', color: '#cfe3ff'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(30003);
+      rect.on('pointerover', () => rect.setFillStyle(0x2a3a55));
+      rect.on('pointerout', () => rect.setFillStyle(0x1c2433));
+      rect.on('pointerdown', () => { sfx.click(); cb(); });
+      objs.push(rect, txt);
+    });
+    this.pausePanel = objs;
+  }
+
+  private saveGame(): void {
+    const w = this.world;
+    const save: SaveGame = {
+      v: 1,
+      seed: this.worldSeed,
+      time: w.time,
+      day: w.dayNight.t,
+      gold: [w.gold[0], w.gold[1]],
+      moon: [w.moon[0], w.moon[1]],
+      cam: [this.cam.scrollX, this.cam.scrollY],
+      units: w.units.filter(u => u.alive).map(u => ({
+        t: u.type, m: u.team, x: u.x, y: u.y, hp: u.hp
+      })),
+      buildings: w.buildings.filter(b => b.alive).map(b => ({
+        t: b.type, m: b.team, tx: b.tx, ty: b.ty, hp: b.hp,
+        uc: b.underConstruction, cp: b.constructProgress,
+        q: b.queue.slice(), tp: b.trainProgress, r: b.rally
+      }))
+    };
+    try {
+      localStorage.setItem(SAVE_KEY, JSON.stringify(save));
+    } catch { /* storage unavailable */ }
+  }
+
+  private applySave(s: SaveGame): void {
+    const w = this.world;
+    w.time = s.time;
+    w.dayNight.t = s.day;
+    w.gold[0] = s.gold[0];
+    w.gold[1] = s.gold[1];
+    w.moon[0] = s.moon[0];
+    w.moon[1] = s.moon[1];
+    for (const us of s.units) {
+      const u = w.createUnit(us.t, us.m, us.x, us.y);
+      u.hp = us.hp;
+    }
+    for (const bs of s.buildings) {
+      const b = new Building(w, bs.t, bs.m, bs.tx, bs.ty, !bs.uc);
+      b.hp = bs.hp;
+      b.constructProgress = bs.cp;
+      b.queue = bs.q;
+      b.trainProgress = bs.tp;
+      b.rally = bs.r;
+    }
+    w.playerKeep = w.buildings.find(b => b.alive && b.team === Team.Player &&
+      b.type === BuildingType.Keep && !b.underConstruction) ?? null;
+    w.enemyKeep = w.buildings.find(b => b.alive && b.team === Team.Enemy &&
+      b.type === BuildingType.Keep && !b.underConstruction) ?? null;
+    this.cam.scrollX = s.cam[0];
+    this.cam.scrollY = s.cam[1];
   }
 
   private tryTrain(b: Building, type: UnitType): void {
@@ -506,6 +646,23 @@ export class GameScene extends Phaser.Scene implements WorldHost {
           const def = UNIT_DEFS[b.queue[0]];
           drawBar(e.x, e.y - (b.def.size * TILE) / 2 - 16, 44,
             Math.min(1, b.trainProgress / def.trainTime), 0x66d9ff);
+          // queue pips: one marker per queued unit, current one highlighted
+          const n = b.queue.length;
+          const py = e.y - (b.def.size * TILE) / 2 - 28;
+          for (let i = 0; i < n; i++) {
+            const px = e.x - (n - 1) * 6 + i * 12;
+            g.fillStyle(0x000000, 0.6);
+            g.fillRect(px - 4, py - 4, 9, 9);
+            g.fillStyle(i === 0 ? 0x66d9ff : 0xcfe3ff, 1);
+            g.fillRect(px - 3, py - 3, 7, 7);
+          }
+        }
+        if (b.rally) {
+          g.lineStyle(2, 0x53d153, 0.9);
+          g.lineBetween(b.rally.x, b.rally.y, b.rally.x, b.rally.y - 20);
+          g.fillStyle(b.team === Team.Player ? 0x53a1ff : 0xff5555, 0.95);
+          g.fillTriangle(b.rally.x, b.rally.y - 20, b.rally.x + 12, b.rally.y - 16,
+            b.rally.x, b.rally.y - 12);
         }
       } else {
         const u = e as Unit;
@@ -530,6 +687,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       this.targetG.strokeCircle(wx, wy, 14);
       this.targetG.lineBetween(wx - 20, wy, wx + 20, wy);
       this.targetG.lineBetween(wx, wy - 20, wx, wy + 20);
+    } else if (this.targetingRally) {
+      this.targetG.lineStyle(2, 0x53d153, 0.9);
+      this.targetG.strokeCircle(wx, wy, 14);
+      this.targetG.lineBetween(wx, wy - 18, wx, wy + 18);
     }
   }
 
@@ -651,15 +812,18 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       const b = e as Building;
       this.selName.setText(b.def.name + (b.underConstruction ? ' (rising…)' : ''));
       this.selInfo.setText(
-        `HP ${Math.ceil(b.hp)}/${b.maxHp}${b.queue.length ? `   Queue: ${b.queue.length}` : ''}`
+        `HP ${Math.ceil(b.hp)}/${b.maxHp}` +
+        (b.queue.length ? `\nQueue: ${b.queue.length}` : '') +
+        (b.rally ? '\nRally set' : '')
       );
     } else {
       const u = e as Unit;
       this.selName.setText(sel.length > 1 ? `${sel.length} ${u.def.name}s` : u.def.name);
       this.selInfo.setText(
         `HP ${Math.ceil(u.hp)}/${u.maxHp}` +
-        (u.carry ? `   Carrying ${u.carry}g` : '') +
-        (u.type === UnitType.Hero && u.novaCooldown > 0 ? `   Nova: ${Math.ceil(u.novaCooldown)}s` : '')
+        (u.carry ? `\nCarrying ${u.carry}g` : '') +
+        (u.type === UnitType.Hero && u.novaCooldown > 0
+          ? `\nNova: ${Math.ceil(u.novaCooldown)}s` : '')
       );
     }
   }
@@ -704,6 +868,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
           !affordable || building.underConstruction
         );
       }
+      add('cmd_rally', 'Rally', '', () => this.startRally());
     } else if (sel.length) {
       if (hero) {
         const cd = hero.novaCooldown > 0 ? `${Math.ceil(hero.novaCooldown)}s` : 'ready';

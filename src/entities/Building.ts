@@ -17,6 +17,7 @@ export class Building extends Entity {
   constructProgress = 0;
   queue: UnitType[] = [];
   trainProgress = 0;
+  rally: { x: number; y: number } | null = null;
   attackCooldown = 0;
   moonTimer = 0;
 
@@ -57,7 +58,17 @@ export class Building extends Entity {
       if (this.constructProgress >= 1) {
         this.underConstruction = false;
         this.hp = this.maxHp;
-        world.host.showToast(`${this.def.name} completed`);
+        if (this.team === Team.Player) {
+          world.host.showToast(`${this.def.name} completed`);
+        }
+        if (this.type === BuildingType.Keep) {
+          // a rebuilt keep must become the team's keep reference again
+          if (this.team === Team.Player) {
+            if (!world.playerKeep || !world.playerKeep.alive) world.playerKeep = this;
+          } else if (!world.enemyKeep || !world.enemyKeep.alive) {
+            world.enemyKeep = this;
+          }
+        }
       } else {
         this.hp = Math.max(1, Math.floor(this.maxHp * (0.3 + 0.7 * this.constructProgress)));
       }

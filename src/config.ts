@@ -130,6 +130,8 @@ export const SPAWNS = [
 
 export const TEAM_COLORS = [0x2e6fd8, 0xd23b2f];
 
+export const SAVE_KEY = 'emberfall-save-v1';
+
 export const MINIMAP_COLORS: Record<Tile, string> = {
   [Tile.Water]: '#173a6b',
   [Tile.Grass]: '#3c7a3c',

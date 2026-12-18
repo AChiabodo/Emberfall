@@ -44,7 +44,7 @@ export class World {
   private victoryTimer = 0;
   private wasNight = false;
 
-  constructor(scene: Phaser.Scene, host: WorldHost, seed: number) {
+  constructor(scene: Phaser.Scene, host: WorldHost, seed: number, skipSpawn = false) {
     this.scene = scene;
     this.host = host;
     this.map = new TileMap();
@@ -52,9 +52,11 @@ export class World {
     this.dayNight = new DayNight();
     this.map.generate(seed);
     buildTerrainTexture(scene, this.map);
-    this.spawnTeam(Team.Player);
-    this.spawnTeam(Team.Enemy);
-    this.updateFog();
+    if (!skipSpawn) {
+      this.spawnTeam(Team.Player);
+      this.spawnTeam(Team.Enemy);
+      this.updateFog();
+    }
   }
 
   // ----------------------------------------------------------
@@ -406,6 +408,7 @@ export class World {
           if (!edge) continue;
           if (this.map.canWalk(xx, yy)) {
             const u = this.createUnit(type, b.team, (xx + 0.5) * TILE, (yy + 0.5) * TILE);
+            if (b.rally) u.orderMove(b.rally.x, b.rally.y);
             sfx.ready();
             return u;
           }

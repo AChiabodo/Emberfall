@@ -380,6 +380,13 @@ function drawUiIcons(scene: Phaser.Scene): void {
   g.fillTriangle(8, 16, 16, 19, 24, 16);
   g.generateTexture('icon_nova', 32, 32); g.destroy();
 
+  // rally flag
+  g = makeG(scene);
+  g.lineStyle(3, 0xd8dee9, 1); g.lineBetween(10, 4, 10, 27);
+  g.fillStyle(0x53d153, 1); g.fillTriangle(10, 4, 27, 9, 10, 15);
+  g.fillStyle(0x8a93a5, 1); g.fillRect(5, 27, 10, 3);
+  g.generateTexture('cmd_rally', 32, 32); g.destroy();
+
   // projectile & sparks
   g = makeG(scene);
   g.fillStyle(0xffffff, 1); g.fillCircle(4, 4, 3);
