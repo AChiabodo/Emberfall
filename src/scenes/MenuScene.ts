@@ -1,22 +1,21 @@
 import * as Phaser from 'phaser';
 import { VIEW_W, VIEW_H, SAVE_KEY } from '../config';
 import { sfx } from '../utils/audio';
-
-const FONT = 'monospace';
+import { DISPLAY_FONT, BODY_FONT, framePanel, woodButton } from '../art/ui';
+import { PAL } from '../art/palette';
 
 export class MenuScene extends Phaser.Scene {
   constructor() { super('Menu'); }
 
   create(): void {
-    this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x0b0e14);
+    this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x171310);
 
-    // decorative starfield (two densities + a few bright stars)
-    for (let i = 0; i < 90; i++) {
-      const x = Math.random() * VIEW_W;
-      const y = Math.random() * VIEW_H;
-      const bright = Math.random() > 0.85;
-      this.add.rectangle(x, y, bright ? 2 : 1, bright ? 2 : 1,
-        bright ? 0x8fa8cc : 0x2c3a52);
+    // sparse ember stars keep the night mood without modern gloss
+    for (let i = 0; i < 70; i++) {
+      const x = (i * 137.5) % VIEW_W;
+      const y = (i * 89.3) % VIEW_H;
+      this.add.rectangle(x, y, i % 9 === 0 ? 2 : 1, i % 9 === 0 ? 2 : 1,
+        i % 9 === 0 ? 0x8a6b45 : 0x3a2c1c);
     }
 
     let hasSave = false;
@@ -28,30 +27,26 @@ export class MenuScene extends Phaser.Scene {
     const cardY = hasSave ? 342 : 310;
     const stripY = hasSave ? 642 : 622;
 
-    // --- title with drop shadow ---
+    // --- title: serif display face over carved shadow ---
     this.add.text(VIEW_W / 2 + 3, 113, 'EMBERFALL', {
-      fontFamily: FONT, fontSize: '74px', fontStyle: 'bold', color: '#000000'
+      fontFamily: DISPLAY_FONT, fontSize: '74px', fontStyle: 'bold', color: '#0d0a08'
     }).setOrigin(0.5);
     this.add.text(VIEW_W / 2, 110, 'EMBERFALL', {
-      fontFamily: FONT, fontSize: '74px', fontStyle: 'bold', color: '#ffd34d'
+      fontFamily: DISPLAY_FONT, fontSize: '74px', fontStyle: 'bold', color: '#f0c25a'
     }).setOrigin(0.5);
     this.add.text(VIEW_W / 2, 168, 'TWILIGHT ACCORD', {
-      fontFamily: FONT, fontSize: '20px', color: '#9fb3d1'
+      fontFamily: DISPLAY_FONT, fontSize: '22px', color: '#e8dcc0'
     }).setOrigin(0.5);
     this.add.text(VIEW_W / 2, 196, 'an RTS where night is both danger and fortune', {
-      fontFamily: FONT, fontSize: '14px', color: '#6d7f9c'
+      fontFamily: BODY_FONT, fontSize: '14px', color: '#bfae8f'
     }).setOrigin(0.5);
+    this.add.rectangle(VIEW_W / 2, 184, 420, 2, PAL.uiGoldDim);
 
     // --- begin button ---
-    const btn = this.add.rectangle(VIEW_W / 2, beginY, 320, 56, 0x1c2433)
-      .setStrokeStyle(2, 0x3a4a63)
-      .setInteractive();
-    this.add.rectangle(VIEW_W / 2, beginY - 26, 316, 2, 0x4a5a75, 0.8);
+    const btn = woodButton(this, VIEW_W / 2, beginY, 320, 56, 20001);
     this.add.text(VIEW_W / 2, beginY, 'BEGIN THE SKIRMISH', {
-      fontFamily: FONT, fontSize: '19px', color: '#ffffff'
-    }).setOrigin(0.5);
-    btn.on('pointerover', () => btn.setFillStyle(0x2a3a55));
-    btn.on('pointerout', () => btn.setFillStyle(0x1c2433));
+      fontFamily: DISPLAY_FONT, fontSize: '20px', color: '#f0e6d2'
+    }).setOrigin(0.5).setDepth(20002);
     btn.on('pointerdown', () => {
       sfx.resume();
       sfx.click();
@@ -60,14 +55,10 @@ export class MenuScene extends Phaser.Scene {
 
     // --- continue button (only when a save exists) ---
     if (hasSave) {
-      const cb = this.add.rectangle(VIEW_W / 2, contY, 320, 44, 0x16202e)
-        .setStrokeStyle(1, 0x3a4a63)
-        .setInteractive();
+      const cb = woodButton(this, VIEW_W / 2, contY, 320, 44, 20001);
       this.add.text(VIEW_W / 2, contY, 'CONTINUE SAVED SKIRMISH', {
-        fontFamily: FONT, fontSize: '15px', color: '#9fd4ff'
-      }).setOrigin(0.5);
-      cb.on('pointerover', () => cb.setFillStyle(0x2a3a55));
-      cb.on('pointerout', () => cb.setFillStyle(0x16202e));
+        fontFamily: BODY_FONT, fontSize: '15px', color: '#b8f0f0'
+      }).setOrigin(0.5).setDepth(20002);
       cb.on('pointerdown', () => {
         sfx.resume();
         sfx.click();
@@ -79,20 +70,20 @@ export class MenuScene extends Phaser.Scene {
 
     // --- two info cards ---
     this.card(150, cardY, 470, 250, 'THE TWO HOUSES');
-    this.add.image(196, cardY + 62, 'emblem_0').setScale(1.1);
+    this.add.image(196, cardY + 62, 'emblem_0').setScale(1.2).setDepth(20002);
     this.add.text(232, cardY + 40, 'ASH PACT  (you)', {
-      fontFamily: FONT, fontSize: '15px', fontStyle: 'bold', color: '#9fd4ff'
-    });
+      fontFamily: BODY_FONT, fontSize: '15px', fontStyle: 'bold', color: '#9fc4e8'
+    }).setDepth(20002);
     this.add.text(232, cardY + 62, 'Steel and ember. Keeps burn\nbright by day and hold the line.', {
-      fontFamily: FONT, fontSize: '12px', color: '#cfe3ff', lineSpacing: 4
-    });
-    this.add.image(196, cardY + 160, 'emblem_1').setScale(1.1);
+      fontFamily: BODY_FONT, fontSize: '12px', color: '#e8dcc0', lineSpacing: 4
+    }).setDepth(20002);
+    this.add.image(196, cardY + 160, 'emblem_1').setScale(1.2).setDepth(20002);
     this.add.text(232, cardY + 138, 'NIGHT COVEN  (enemy)', {
-      fontFamily: FONT, fontSize: '15px', fontStyle: 'bold', color: '#ffb0a4'
-    });
+      fontFamily: BODY_FONT, fontSize: '15px', fontStyle: 'bold', color: '#d06a52'
+    }).setDepth(20002);
     this.add.text(232, cardY + 160, 'Raiders of the dark. They strike\nwhen the torches go out.', {
-      fontFamily: FONT, fontSize: '12px', color: '#cfe3ff', lineSpacing: 4
-    });
+      fontFamily: BODY_FONT, fontSize: '12px', color: '#e8dcc0', lineSpacing: 4
+    }).setDepth(20002);
 
     this.card(660, cardY, 470, 250, 'FIELD CONTROLS');
     const controls = [
@@ -104,30 +95,27 @@ export class MenuScene extends Phaser.Scene {
       'ESC   pause menu / cancel · H  manual'
     ];
     this.add.text(690, cardY + 42, controls.join('\n'), {
-      fontFamily: FONT, fontSize: '13px', color: '#cfe3ff', lineSpacing: 10
-    });
+      fontFamily: BODY_FONT, fontSize: '13px', color: '#e8dcc0', lineSpacing: 10
+    }).setDepth(20002);
 
     // --- twist strip ---
-    this.add.rectangle(VIEW_W / 2, stripY, 980, 118, 0x10141f, 0.9)
-      .setStrokeStyle(1, 0x2a3a55);
+    framePanel(this, VIEW_W / 2, stripY, 980, 118, 20001, true);
     this.add.text(VIEW_W / 2, stripY - 34, 'WHEN NIGHT FALLS', {
-      fontFamily: FONT, fontSize: '14px', fontStyle: 'bold', color: '#9fe8ff'
-    }).setOrigin(0.5);
+      fontFamily: DISPLAY_FONT, fontSize: '16px', fontStyle: 'bold', color: '#b8f0f0'
+    }).setOrigin(0.5).setDepth(20002);
     this.add.text(VIEW_W / 2, stripY,
       'Your Keeps distill moonstone in the dark — recruit Nightshades (night only), fast shades that\n' +
       'see in the blackness and hit harder after dusk. But vision shrinks for everyone else…\n' +
       'Raze every Night Coven building to win.', {
-      fontFamily: FONT, fontSize: '12px', color: '#9fb3d1', align: 'center', lineSpacing: 5
-    }).setOrigin(0.5);
+      fontFamily: BODY_FONT, fontSize: '12px', color: '#e8dcc0', align: 'center', lineSpacing: 5
+    }).setOrigin(0.5).setDepth(20002);
   }
 
   private card(x: number, y: number, w: number, h: number, title: string): void {
-    this.add.rectangle(x + w / 2, y + h / 2, w, h, 0x10141f, 0.92)
-      .setStrokeStyle(1, 0x2a3a55);
-    this.add.rectangle(x + w / 2, y + 1, w - 4, 2, 0x3a4a63, 0.9);
+    framePanel(this, x + w / 2, y + h / 2, w, h, 20001);
     this.add.text(x + 24, y + 16, title, {
-      fontFamily: FONT, fontSize: '15px', fontStyle: 'bold', color: '#ffd34d'
-    });
-    this.add.rectangle(x + w / 2, y + 40, w - 48, 1, 0x2a3a55);
+      fontFamily: DISPLAY_FONT, fontSize: '17px', fontStyle: 'bold', color: '#f0c25a'
+    }).setDepth(20002);
+    this.add.rectangle(x + w / 2, y + 40, w - 48, 1, PAL.uiGoldDim).setDepth(20002);
   }
 }
