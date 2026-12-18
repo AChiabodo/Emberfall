@@ -1,0 +1,861 @@
+import * as Phaser from 'phaser';
+import { World, WorldHost } from '../world/World';
+import { AIController } from '../systems/AIController';
+import { Entity } from '../entities/Entity';
+import { Unit } from '../entities/Unit';
+import { Building } from '../entities/Building';
+import {
+  TILE, MAP_W, MAP_H, WORLD_W, WORLD_H, VIEW_W, VIEW_H,
+  HUD_TOP, HUD_BOTTOM, MINIMAP_SIZE,
+  Team, Tile, UnitType, BuildingType, UNIT_DEFS, BUILDING_DEFS,
+  MINIMAP_COLORS, NOVA_RADIUS
+} from '../config';
+import { sfx } from '../utils/audio';
+
+const CMD_X = 210;
+const CMD_Y = VIEW_H - HUD_BOTTOM + 14;
+const MM_X = VIEW_W - MINIMAP_SIZE - 12;
+const MM_Y = VIEW_H - HUD_BOTTOM + 6;
+
+export class GameScene extends Phaser.Scene implements WorldHost {
+  private world!: World;
+  private ai!: AIController;
+  private cam!: Phaser.Cameras.Scene2D.Camera;
+  private keys!: Record<string, Phaser.Input.Keyboard.Key>;
+
+  private selected: Entity[] = [];
+  private dragging = false;
+  private dragStart = { x: 0, y: 0 };
+  private dragStartWorld = { x: 0, y: 0 };
+
+  private placing: BuildingType | null = null;
+  private ghost: Phaser.GameObjects.Image | null = null;
+  private ghostBox: Phaser.GameObjects.Graphics | null = null;
+  private targetingNova = false;
+  private targetingAttackMove = false;
+
+  private fogG!: Phaser.GameObjects.Graphics;
+  private barsG!: Phaser.GameObjects.Graphics;
+  private boxG!: Phaser.GameObjects.Graphics;
+  private targetG!: Phaser.GameObjects.Graphics;
+  private nightOverlay!: Phaser.GameObjects.Rectangle;
+
+  // HUD elements
+  private goldText!: Phaser.GameObjects.Text;
+  private moonText!: Phaser.GameObjects.Text;
+  private phaseIcon!: Phaser.GameObjects.Image;
+  private phaseText!: Phaser.GameObjects.Text;
+  private phaseBar!: Phaser.GameObjects.Rectangle;
+  private selPortrait!: Phaser.GameObjects.Image;
+  private selName!: Phaser.GameObjects.Text;
+  private selInfo!: Phaser.GameObjects.Text;
+  private cmdButtons: Phaser.GameObjects.GameObject[] = [];
+  private cmdSig = '';
+  private minimapTex!: Phaser.Textures.CanvasTexture;
+  private minimapImg!: Phaser.GameObjects.Image;
+  private minimapTimer = 0;
+  private toast?: Phaser.GameObjects.Text;
+  private toastTimer?: Phaser.Time.TimerEvent;
+  private helpOpen = false;
+  private helpPanel?: Phaser.GameObjects.GameObject[];
+  private gameOverShown = false;
+  private attackAlertTimer = 0;
+
+  constructor() { super('Game'); }
+
+  // ==========================================================
+  // Lifecycle
+  // ==========================================================
+  create(): void {
+    // scene.restart() reuses this instance, so field initializers do not
+    // re-run — clear all per-game runtime state or the second match inherits
+    // stale selection, a frozen AI (gameOverShown) and broken overlays
+    this.selected = [];
+    this.dragging = false;
+    this.placing = null;
+    this.ghost = null;
+    this.ghostBox = null;
+    this.targetingNova = false;
+    this.targetingAttackMove = false;
+    this.cmdSig = '';
+    this.toast = undefined;
+    this.toastTimer = undefined;
+    this.helpOpen = false;
+    this.helpPanel = undefined;
+    this.gameOverShown = false;
+    this.attackAlertTimer = 0;
+
+    this.world = new World(this, this, (Math.random() * 1e9) | 0);
+    this.ai = new AIController(this.world);
+
+    this.cam = this.cameras.main;
+    this.cam.setBounds(0, 0, WORLD_W, WORLD_H);
+    const keep = this.world.playerKeep;
+    if (keep) this.cam.centerOn(keep.x, keep.y);
+
+    this.fogG = this.add.graphics().setDepth(10000);
+    this.barsG = this.add.graphics().setDepth(10001);
+    this.boxG = this.add.graphics().setDepth(10002);
+    this.targetG = this.add.graphics().setDepth(10002);
+
+    this.nightOverlay = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x0a1030, 1)
+      .setScrollFactor(0).setDepth(19999).setAlpha(0);
+
+    this.buildHUD();
+
+    this.keys = this.input.keyboard!.addKeys({
+      up: Phaser.Input.Keyboard.KeyCodes.UP,
+      down: Phaser.Input.Keyboard.KeyCodes.DOWN,
+      left: Phaser.Input.Keyboard.KeyCodes.LEFT,
+      right: Phaser.Input.Keyboard.KeyCodes.RIGHT,
+      w: Phaser.Input.Keyboard.KeyCodes.W,
+      a: Phaser.Input.Keyboard.KeyCodes.A,
+      s: Phaser.Input.Keyboard.KeyCodes.S,
+      d: Phaser.Input.Keyboard.KeyCodes.D,
+      esc: Phaser.Input.Keyboard.KeyCodes.ESC,
+      h: Phaser.Input.Keyboard.KeyCodes.H
+    }) as Record<string, Phaser.Input.Keyboard.Key>;
+
+    this.input.on('pointerdown', this.onPointerDown, this);
+    this.input.on('pointermove', this.onPointerMove, this);
+    this.input.on('pointerup', this.onPointerUp, this);
+
+    this.showToast('Gather gold by day. When night falls, moonstone flows — and so does danger.');
+  }
+
+  update(_time: number, delta: number): void {
+    const dt = Math.min(delta / 1000, 0.05);
+    this.world.update(dt);
+    if (!this.gameOverShown) this.ai.update(dt);
+
+    this.handleCamera(dt);
+    this.handleKeys();
+    this.cleanSelection();
+    this.updateGhost();
+    this.renderVisibility();
+    this.drawFog();
+    this.drawBars();
+    this.drawTargeting();
+    this.updateHUD(dt);
+    this.updateNight();
+    this.checkGameOver();
+    if (this.attackAlertTimer > 0) this.attackAlertTimer -= dt;
+  }
+
+  // ==========================================================
+  // Camera & keyboard
+  // ==========================================================
+  private handleCamera(dt: number): void {
+    let vx = 0, vy = 0;
+    const k = this.keys;
+    if (k.left.isDown || k.a.isDown) vx -= 1;
+    if (k.right.isDown || k.d.isDown) vx += 1;
+    if (k.up.isDown || k.w.isDown) vy -= 1;
+    if (k.down.isDown || k.s.isDown) vy += 1;
+
+    const p = this.input.activePointer;
+    if (!this.isOverHUD(p)) {
+      if (p.x < 18) vx -= 1;
+      else if (p.x > VIEW_W - 18) vx += 1;
+      if (p.y < 18) vy -= 1;
+      else if (p.y > VIEW_H - 18 && p.y < VIEW_H - HUD_BOTTOM) vy += 1;
+    }
+
+    if (vx !== 0 || vy !== 0) {
+      const sp = 640 * dt;
+      this.cam.scrollX = Phaser.Math.Clamp(this.cam.scrollX + vx * sp, 0, WORLD_W - VIEW_W);
+      this.cam.scrollY = Phaser.Math.Clamp(this.cam.scrollY + vy * sp, 0, WORLD_H - VIEW_H);
+    }
+  }
+
+  private handleKeys(): void {
+    if (Phaser.Input.Keyboard.JustDown(this.keys.esc)) {
+      if (this.helpOpen) this.toggleHelp(false);
+      else if (this.placing || this.targetingNova || this.targetingAttackMove) this.cancelModes();
+      else this.setSelection([]);
+    }
+    if (Phaser.Input.Keyboard.JustDown(this.keys.h)) this.toggleHelp();
+  }
+
+  private isOverHUD(p: Phaser.Input.Pointer): boolean {
+    return p.y < HUD_TOP || p.y > VIEW_H - HUD_BOTTOM;
+  }
+
+  // ==========================================================
+  // Mouse input
+  // ==========================================================
+  private onPointerDown(pointer: Phaser.Input.Pointer): void {
+    sfx.resume();
+    if (this.gameOverShown) return;
+    if (this.helpOpen) { this.toggleHelp(false); return; }
+    if (this.isOverHUD(pointer)) return;
+
+    const wx = pointer.x + this.cam.scrollX;
+    const wy = pointer.y + this.cam.scrollY;
+
+    if (pointer.button === 2) {
+      if (this.placing || this.targetingNova || this.targetingAttackMove) {
+        this.cancelModes();
+        return;
+      }
+      this.onRightClick(wx, wy);
+      return;
+    }
+
+    if (pointer.button === 0) {
+      if (this.placing) { this.tryPlace(wx, wy); return; }
+      if (this.targetingNova) { this.tryNova(wx, wy); return; }
+      if (this.targetingAttackMove) { this.confirmAttackMove(wx, wy); return; }
+      this.dragging = true;
+      this.dragStart = { x: pointer.x, y: pointer.y };
+      this.dragStartWorld = { x: wx, y: wy };
+    }
+  }
+
+  private onPointerMove(pointer: Phaser.Input.Pointer): void {
+    if (!this.dragging) return;
+    const wx = pointer.x + this.cam.scrollX;
+    const wy = pointer.y + this.cam.scrollY;
+    this.boxG.clear();
+    this.boxG.lineStyle(1, 0x7cfc00, 0.9);
+    this.boxG.strokeRect(
+      Math.min(this.dragStartWorld.x, wx), Math.min(this.dragStartWorld.y, wy),
+      Math.abs(wx - this.dragStartWorld.x), Math.abs(wy - this.dragStartWorld.y)
+    );
+  }
+
+  private onPointerUp(pointer: Phaser.Input.Pointer): void {
+    if (!this.dragging) return;
+    this.dragging = false;
+    this.boxG.clear();
+    const wx = pointer.x + this.cam.scrollX;
+    const wy = pointer.y + this.cam.scrollY;
+    const moved = Math.hypot(pointer.x - this.dragStart.x, pointer.y - this.dragStart.y);
+    if (moved < 6) {
+      this.clickSelect(wx, wy);
+    } else {
+      this.boxSelect(
+        Math.min(this.dragStartWorld.x, wx), Math.min(this.dragStartWorld.y, wy),
+        Math.abs(wx - this.dragStartWorld.x), Math.abs(wy - this.dragStartWorld.y)
+      );
+    }
+  }
+
+  private clickSelect(wx: number, wy: number): void {
+    let best: Unit | null = null;
+    let bd = 24;
+    for (const u of this.world.units) {
+      if (!u.alive || u.team !== Team.Player) continue;
+      const d = Phaser.Math.Distance.Between(wx, wy, u.x, u.y);
+      if (d < bd) { bd = d; best = u; }
+    }
+    if (best) { this.setSelection([best]); return; }
+    for (const b of this.world.buildings) {
+      if (!b.alive || b.team !== Team.Player) continue;
+      if (wx >= b.tx * TILE - 4 && wx < (b.tx + b.def.size) * TILE + 4 &&
+        wy >= b.ty * TILE - 4 && wy < (b.ty + b.def.size) * TILE + 4) {
+        this.setSelection([b]);
+        return;
+      }
+    }
+    this.setSelection([]);
+  }
+
+  private boxSelect(x: number, y: number, w: number, h: number): void {
+    const picked: Entity[] = [];
+    for (const u of this.world.units) {
+      if (!u.alive || u.team !== Team.Player) continue;
+      if (u.x >= x && u.x <= x + w && u.y >= y && u.y <= y + h) picked.push(u);
+      if (picked.length >= 12) break;
+    }
+    if (picked.length === 0) {
+      this.clickSelect(x + w / 2, y + h / 2);
+    } else {
+      this.setSelection(picked);
+    }
+  }
+
+  private setSelection(list: Entity[]): void {
+    for (const e of this.selected) e.selected = false;
+    this.selected = list;
+    for (const e of list) e.selected = true;
+  }
+
+  private cleanSelection(): void {
+    this.selected = this.selected.filter(e => e.alive && e.team === Team.Player);
+  }
+
+  private selectedUnits(): Unit[] {
+    return this.selected.filter((e): e is Unit => e instanceof Unit);
+  }
+
+  private selectedHero(): Unit | undefined {
+    return this.selected.find(
+      (e): e is Unit => e instanceof Unit && e.type === UnitType.Hero
+    );
+  }
+
+  private onRightClick(wx: number, wy: number): void {
+    const sel = this.selected.filter(e => e.alive && e.team === Team.Player);
+    if (!sel.length) return;
+
+    const enemies = this.world.visibleEnemiesAt(wx, wy);
+    if (enemies.length) {
+      this.world.commandAttack(this.selectedUnits(), enemies[0]);
+      sfx.click();
+      return;
+    }
+
+    const units = this.selectedUnits();
+    const workers = units.filter(u => u.def.harvest);
+    if (workers.length) {
+      const t = this.world.map.tileAtPixel(wx, wy);
+      if (this.world.map.at(t.x, t.y) === Tile.Gold) {
+        this.world.commandHarvest(workers, t.x, t.y);
+        sfx.click();
+        return;
+      }
+    }
+
+    this.world.commandMove(units, wx, wy);
+    sfx.click();
+  }
+
+  // ==========================================================
+  // Building placement & targeted abilities
+  // ==========================================================
+  private startPlacement(type: BuildingType): void {
+    if (!this.selected.some(e => e instanceof Unit && e.def.harvest)) {
+      this.showToast('Select a Worker first');
+      return;
+    }
+    this.cancelModes();
+    this.placing = type;
+    this.ghost = this.add.image(0, 0, `bld_${type}_0`).setAlpha(0.6).setDepth(10001);
+    this.ghostBox = this.add.graphics().setDepth(10001);
+    sfx.click();
+    this.showToast(`Choose a location for the ${BUILDING_DEFS[type].name} — right-click to cancel`);
+  }
+
+  private updateGhost(): void {
+    if (!this.placing || !this.ghost || !this.ghostBox) return;
+    const p = this.input.activePointer;
+    const wx = p.x + this.cam.scrollX;
+    const wy = p.y + this.cam.scrollY;
+    const size = BUILDING_DEFS[this.placing].size;
+    const tx = Phaser.Math.Clamp(Math.floor(wx / TILE) - Math.floor((size - 1) / 2), 0, MAP_W - size);
+    const ty = Phaser.Math.Clamp(Math.floor(wy / TILE) - Math.floor((size - 1) / 2), 0, MAP_H - size);
+    this.ghost.setPosition((tx + size / 2) * TILE, (ty + size / 2) * TILE);
+    const ok = this.world.canPlace(this.placing, tx, ty);
+    this.ghostBox.clear();
+    this.ghostBox.lineStyle(2, ok ? 0x66ff88 : 0xff5555, 0.9);
+    this.ghostBox.strokeRect(tx * TILE, ty * TILE, size * TILE, size * TILE);
+  }
+
+  private tryPlace(wx: number, wy: number): void {
+    if (!this.placing) return;
+    const size = BUILDING_DEFS[this.placing].size;
+    const tx = Phaser.Math.Clamp(Math.floor(wx / TILE) - Math.floor((size - 1) / 2), 0, MAP_W - size);
+    const ty = Phaser.Math.Clamp(Math.floor(wy / TILE) - Math.floor((size - 1) / 2), 0, MAP_H - size);
+    const res = this.world.placeBuilding(this.placing, tx, ty, Team.Player);
+    if (typeof res === 'string') {
+      this.showToast(res);
+    } else {
+      this.cancelModes();
+    }
+  }
+
+  private startNova(): void {
+    const hero = this.selectedHero();
+    if (!hero) return;
+    if (hero.novaCooldown > 0) {
+      this.showToast('Twilight Nova is still recharging');
+      return;
+    }
+    this.cancelModes();
+    this.targetingNova = true;
+    this.showToast('Click to unleash Twilight Nova — right-click to cancel');
+  }
+
+  private tryNova(wx: number, wy: number): void {
+    const hero = this.selectedHero();
+    if (hero) this.world.castNova(hero, wx, wy);
+    this.targetingNova = false;
+  }
+
+  private startAttackMove(): void {
+    const units = this.selectedUnits();
+    if (!units.length) return;
+    this.cancelModes();
+    this.targetingAttackMove = true;
+    this.showToast('Click a destination — units will engage enemies along the way');
+  }
+
+  private confirmAttackMove(wx: number, wy: number): void {
+    this.world.commandAttackMove(this.selectedUnits(), wx, wy);
+    this.targetingAttackMove = false;
+    sfx.click();
+  }
+
+  private cancelModes(): void {
+    this.placing = null;
+    if (this.ghost) { this.ghost.destroy(); this.ghost = null; }
+    if (this.ghostBox) { this.ghostBox.destroy(); this.ghostBox = null; }
+    this.targetingNova = false;
+    this.targetingAttackMove = false;
+  }
+
+  private tryTrain(b: Building, type: UnitType): void {
+    const err = this.world.queueUnit(b, type);
+    if (err) this.showToast(err);
+    else sfx.click();
+  }
+
+  // ==========================================================
+  // World rendering
+  // ==========================================================
+  private renderVisibility(): void {
+    const fog = this.world.fog;
+    for (const u of this.world.units) {
+      if (u.team === Team.Enemy) u.sprite.setVisible(fog.isVisiblePixel(u.x, u.y));
+    }
+    for (const b of this.world.buildings) {
+      if (b.team === Team.Enemy) b.sprite.setVisible(fog.isExplored(b.tileX, b.tileY));
+    }
+    for (const p of this.world.projectiles) {
+      if (p.team === Team.Enemy) {
+        const vis = p.source ? p.source.alive && fog.isVisiblePixel(p.source.x, p.source.y) : false;
+        p.sprite.setVisible(vis);
+      }
+    }
+  }
+
+  private drawFog(): void {
+    if (!this.world.fogDirty) return;
+    this.world.fogDirty = false;
+    const g = this.fogG;
+    g.clear();
+    const fog = this.world.fog;
+    for (let y = 0; y < MAP_H; y++) {
+      for (let x = 0; x < MAP_W; x++) {
+        if (!fog.isExplored(x, y)) {
+          g.fillStyle(0x05060a, 1);
+          g.fillRect(x * TILE, y * TILE, TILE, TILE);
+        } else if (!fog.isVisible(x, y)) {
+          g.fillStyle(0x0a1020, 0.45);
+          g.fillRect(x * TILE, y * TILE, TILE, TILE);
+        }
+      }
+    }
+  }
+
+  private drawBars(): void {
+    const g = this.barsG;
+    g.clear();
+    const drawBar = (x: number, y: number, w: number, pct: number, color: number): void => {
+      g.fillStyle(0x000000, 0.6);
+      g.fillRect(x - w / 2, y, w, 5);
+      g.fillStyle(color, 1);
+      g.fillRect(x - w / 2 + 1, y + 1, Math.max(0, (w - 2) * pct), 3);
+    };
+
+    const all: Entity[] = [...this.world.units, ...this.world.buildings];
+    for (const e of all) {
+      if (!e.alive) continue;
+      const isBuilding = e instanceof Building;
+
+      if (e.selected) {
+        g.lineStyle(2, 0x7cfc00, 0.9);
+        if (isBuilding) {
+          const b = e;
+          g.strokeRect(b.tx * TILE + 2, b.ty * TILE + 2, b.def.size * TILE - 4, b.def.size * TILE - 4);
+        } else {
+          g.strokeEllipse(e.x, e.y + e.radius * 0.7, e.radius * 2.2, e.radius * 1.1);
+        }
+      }
+
+      if (e.hp < e.maxHp || e.selected) {
+        const pct = e.hp / e.maxHp;
+        const color = pct > 0.5 ? 0x53d153 : pct > 0.25 ? 0xffb020 : 0xff4444;
+        const w = isBuilding ? 44 : 26;
+        const yOff = isBuilding
+          ? -((e as Building).def.size * TILE) / 2 - 8
+          : -e.radius - 10;
+        drawBar(e.x, e.y + yOff, w, pct, color);
+      }
+
+      if (isBuilding) {
+        const b = e;
+        if (b.underConstruction) {
+          drawBar(e.x, e.y - (b.def.size * TILE) / 2 - 16, 44, b.constructProgress, 0xffd34d);
+        } else if (b.queue.length > 0) {
+          const def = UNIT_DEFS[b.queue[0]];
+          drawBar(e.x, e.y - (b.def.size * TILE) / 2 - 16, 44,
+            Math.min(1, b.trainProgress / def.trainTime), 0x66d9ff);
+        }
+      } else {
+        const u = e as Unit;
+        if (u.carry > 0) {
+          g.fillStyle(0xffd34d, 1);
+          g.fillCircle(e.x + e.radius, e.y - e.radius, 3);
+        }
+      }
+    }
+  }
+
+  private drawTargeting(): void {
+    this.targetG.clear();
+    const p = this.input.activePointer;
+    const wx = p.x + this.cam.scrollX;
+    const wy = p.y + this.cam.scrollY;
+    if (this.targetingNova) {
+      this.targetG.lineStyle(2, 0x9fe8ff, 0.9);
+      this.targetG.strokeCircle(wx, wy, NOVA_RADIUS);
+    } else if (this.targetingAttackMove) {
+      this.targetG.lineStyle(2, 0xffd34d, 0.9);
+      this.targetG.strokeCircle(wx, wy, 14);
+      this.targetG.lineBetween(wx - 20, wy, wx + 20, wy);
+      this.targetG.lineBetween(wx, wy - 20, wx, wy + 20);
+    }
+  }
+
+  private updateNight(): void {
+    this.nightOverlay.setAlpha(0.55 * this.world.dayNight.nightFactor);
+  }
+
+  // ==========================================================
+  // HUD
+  // ==========================================================
+  private buildHUD(): void {
+    // --- top bar ---
+    this.add.rectangle(VIEW_W / 2, HUD_TOP / 2, VIEW_W, HUD_TOP, 0x10141f)
+      .setScrollFactor(0).setDepth(20001);
+    this.add.rectangle(VIEW_W / 2, HUD_TOP - 1, VIEW_W, 2, 0x2a3a55)
+      .setScrollFactor(0).setDepth(20001);
+
+    this.add.image(16, HUD_TOP / 2, 'icon_gold').setScrollFactor(0).setDepth(20002);
+    this.goldText = this.add.text(30, HUD_TOP / 2, '0', {
+      fontFamily: 'monospace', fontSize: '16px', color: '#ffd34d'
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
+
+    this.add.image(130, HUD_TOP / 2, 'icon_moon').setScrollFactor(0).setDepth(20002);
+    this.moonText = this.add.text(144, HUD_TOP / 2, '0', {
+      fontFamily: 'monospace', fontSize: '16px', color: '#9fe8ff'
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
+
+    this.phaseIcon = this.add.image(VIEW_W - 260, HUD_TOP / 2, 'icon_sun')
+      .setScrollFactor(0).setDepth(20002);
+    this.phaseText = this.add.text(VIEW_W - 246, HUD_TOP / 2, 'DAY', {
+      fontFamily: 'monospace', fontSize: '14px', color: '#ffd34d'
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
+
+    this.add.rectangle(VIEW_W - 180, HUD_TOP / 2, 120, 10, 0x222a3a)
+      .setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
+    this.phaseBar = this.add.rectangle(VIEW_W - 180, HUD_TOP / 2, 120, 10, 0xffd34d)
+      .setOrigin(0, 0.5).setScrollFactor(0).setDepth(20003);
+
+    const helpBtn = this.add.rectangle(VIEW_W - 30, HUD_TOP / 2, 30, 30, 0x1c2433)
+      .setStrokeStyle(1, 0x3a4a63).setScrollFactor(0).setDepth(20002).setInteractive();
+    this.add.text(VIEW_W - 30, HUD_TOP / 2, '?', {
+      fontFamily: 'monospace', fontSize: '16px', color: '#cfe3ff'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
+    helpBtn.on('pointerdown', () => this.toggleHelp());
+
+    // --- bottom panel ---
+    this.add.rectangle(VIEW_W / 2, VIEW_H - HUD_BOTTOM / 2, VIEW_W, HUD_BOTTOM, 0x10141f)
+      .setScrollFactor(0).setDepth(20001);
+    this.add.rectangle(VIEW_W / 2, VIEW_H - HUD_BOTTOM + 1, VIEW_W, 2, 0x2a3a55)
+      .setScrollFactor(0).setDepth(20001);
+
+    this.selPortrait = this.add.image(40, VIEW_H - HUD_BOTTOM / 2, 'unit_0_0')
+      .setScrollFactor(0).setDepth(20002).setVisible(false);
+    this.selName = this.add.text(76, VIEW_H - HUD_BOTTOM + 24, '', {
+      fontFamily: 'monospace', fontSize: '14px', color: '#ffffff'
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
+    this.selInfo = this.add.text(76, VIEW_H - HUD_BOTTOM + 48, '', {
+      fontFamily: 'monospace', fontSize: '12px', color: '#9fb3d1'
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
+
+    // --- minimap ---
+    if (this.textures.exists('minimap')) this.textures.remove('minimap');
+    this.minimapTex = this.textures.createCanvas('minimap', MINIMAP_SIZE, MINIMAP_SIZE)!;
+    this.minimapImg = this.add.image(MM_X, MM_Y, 'minimap')
+      .setOrigin(0, 0).setScrollFactor(0).setDepth(20002).setInteractive();
+    this.add.rectangle(MM_X + MINIMAP_SIZE / 2, MM_Y + MINIMAP_SIZE / 2,
+      MINIMAP_SIZE + 4, MINIMAP_SIZE + 4)
+      .setStrokeStyle(2, 0x3a4a63).setScrollFactor(0).setDepth(20004);
+    this.minimapImg.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.minimapJump(pointer));
+    this.minimapImg.on('pointermove', (pointer: Phaser.Input.Pointer) => {
+      if (pointer.isDown) this.minimapJump(pointer);
+    });
+  }
+
+  private minimapJump(pointer: Phaser.Input.Pointer): void {
+    const lx = pointer.x - MM_X;
+    const ly = pointer.y - MM_Y;
+    if (lx < 0 || ly < 0 || lx > MINIMAP_SIZE || ly > MINIMAP_SIZE) return;
+    this.cam.centerOn((lx / MINIMAP_SIZE) * WORLD_W, (ly / MINIMAP_SIZE) * WORLD_H);
+  }
+
+  private updateHUD(dt: number): void {
+    this.goldText.setText(`${Math.floor(this.world.gold[Team.Player])}`);
+    this.moonText.setText(`${Math.floor(this.world.moon[Team.Player])}`);
+
+    const dn = this.world.dayNight;
+    this.phaseIcon.setTexture(dn.isNight ? 'icon_moon' : 'icon_sun');
+    this.phaseText.setText(dn.isNight ? `NIGHT ${Math.ceil(dn.timeLeft)}s` : `DAY ${Math.ceil(dn.timeLeft)}s`);
+    this.phaseBar.setScale(Math.max(0.001, dn.phaseProgress), 1);
+
+    this.refreshSelectionInfo();
+    this.refreshCommandCard();
+
+    this.minimapTimer -= dt;
+    if (this.minimapTimer <= 0) {
+      this.minimapTimer = 0.4;
+      this.drawMinimap();
+    }
+  }
+
+  private refreshSelectionInfo(): void {
+    const sel = this.selected;
+    if (!sel.length) {
+      this.selPortrait.setVisible(false);
+      this.selName.setText('');
+      this.selInfo.setText('');
+      return;
+    }
+    this.selPortrait.setVisible(true);
+    const e = sel[0];
+    this.selPortrait.setTexture(e.sprite.texture.key);
+    const texSize = Math.max(e.sprite.width, e.sprite.height);
+    this.selPortrait.setScale(Math.min(1.4, 52 / texSize));
+
+    if (e.kind === 'building') {
+      const b = e as Building;
+      this.selName.setText(b.def.name + (b.underConstruction ? ' (rising…)' : ''));
+      this.selInfo.setText(
+        `HP ${Math.ceil(b.hp)}/${b.maxHp}${b.queue.length ? `   Queue: ${b.queue.length}` : ''}`
+      );
+    } else {
+      const u = e as Unit;
+      this.selName.setText(sel.length > 1 ? `${sel.length} ${u.def.name}s` : u.def.name);
+      this.selInfo.setText(
+        `HP ${Math.ceil(u.hp)}/${u.maxHp}` +
+        (u.carry ? `   Carrying ${u.carry}g` : '') +
+        (u.type === UnitType.Hero && u.novaCooldown > 0 ? `   Nova: ${Math.ceil(u.novaCooldown)}s` : '')
+      );
+    }
+  }
+
+  private refreshCommandCard(): void {
+    const sel = this.selected;
+    const parts: string[] = sel.map(e => `${e.kind}${e.id}`);
+    const building = sel.find(e => e.kind === 'building') as Building | undefined;
+    if (building) {
+      parts.push(`b${building.type}`, `q${building.queue.length}`,
+        building.underConstruction ? 'c' : 'f');
+    }
+    const hero = this.selectedHero();
+    if (hero) parts.push(`n${Math.ceil(Math.max(0, hero.novaCooldown))}`);
+    parts.push(this.world.dayNight.isNight ? 'N' : 'D');
+    const sig = parts.join('|');
+    if (sig === this.cmdSig) return;
+    this.cmdSig = sig;
+
+    for (const o of this.cmdButtons) o.destroy();
+    this.cmdButtons = [];
+
+    let idx = 0;
+    const add = (icon: string, label: string, cost: string, cb: () => void, dim = false): void => {
+      if (idx >= 8) return;
+      const col = idx % 4;
+      const row = Math.floor(idx / 4);
+      idx++;
+      this.makeButton(CMD_X + col * 62, CMD_Y + row * 64, icon, label, cost, cb, dim);
+    };
+
+    if (building) {
+      for (const t of building.def.trains) {
+        if (t === UnitType.NightShade && !this.world.dayNight.isNight) continue;
+        const def = UNIT_DEFS[t];
+        const affordable = this.world.gold[Team.Player] >= def.costGold &&
+          this.world.moon[Team.Player] >= def.costMoon;
+        add(
+          `unit_${t}_0`, def.name,
+          `${def.costGold}g${def.costMoon ? `+${def.costMoon}m` : ''}`,
+          () => this.tryTrain(building, t),
+          !affordable || building.underConstruction
+        );
+      }
+    } else if (sel.length) {
+      if (hero) {
+        const cd = hero.novaCooldown > 0 ? `${Math.ceil(hero.novaCooldown)}s` : 'ready';
+        add('icon_nova', 'Twilight Nova', cd, () => this.startNova(), hero.novaCooldown > 0);
+      }
+      const units = this.selectedUnits();
+      if (units.some(u => u.def.harvest)) {
+        add('bld_barracks_0', 'Barracks', '250g', () => this.startPlacement(BuildingType.Barracks));
+        add('bld_range_0', 'Range', '300g', () => this.startPlacement(BuildingType.Range));
+        add('bld_tower_0', 'Tower', '220g', () => this.startPlacement(BuildingType.Tower));
+        add('bld_keep_0', 'Keep', '500g', () => this.startPlacement(BuildingType.Keep));
+      }
+      if (units.some(u => !u.def.harvest)) {
+        add('icon_attackmove', 'Attack-Move', '', () => this.startAttackMove());
+      }
+      add('icon_stop', 'Stop', '', () => this.world.commandStop(units));
+    }
+  }
+
+  private makeButton(
+    bx: number, by: number, iconKey: string, label: string, cost: string,
+    cb: () => void, dim = false
+  ): void {
+    const cx = bx + 28, cy = by + 30;
+    const rect = this.add.rectangle(cx, cy, 56, 60, 0x1c2433)
+      .setStrokeStyle(1, 0x3a4a63).setScrollFactor(0).setDepth(20002).setInteractive();
+    const icon = this.add.image(cx, by + 22, iconKey).setScrollFactor(0).setDepth(20003);
+    const texSize = Math.max(icon.width, icon.height);
+    icon.setScale(Math.min(1, 34 / texSize));
+    const labelT = this.add.text(cx, by + 44, label, {
+      fontFamily: 'monospace', fontSize: '9px', color: '#cfe3ff'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
+    const costT = this.add.text(cx, by + 54, cost, {
+      fontFamily: 'monospace', fontSize: '8px', color: dim ? '#8a93a5' : '#ffd34d'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
+    rect.on('pointerover', () => rect.setFillStyle(0x2a3a55));
+    rect.on('pointerout', () => rect.setFillStyle(0x1c2433));
+    rect.on('pointerdown', () => { sfx.resume(); cb(); });
+    this.cmdButtons.push(rect, icon, labelT, costT);
+  }
+
+  private drawMinimap(): void {
+    const ctx = this.minimapTex.context;
+    const s = MINIMAP_SIZE / MAP_W;
+    const fog = this.world.fog;
+    ctx.fillStyle = '#05060a';
+    ctx.fillRect(0, 0, MINIMAP_SIZE, MINIMAP_SIZE);
+    for (let y = 0; y < MAP_H; y++) {
+      for (let x = 0; x < MAP_W; x++) {
+        if (!fog.isExplored(x, y)) continue;
+        ctx.fillStyle = MINIMAP_COLORS[this.world.map.at(x, y)];
+        ctx.fillRect(x * s, y * s, s + 0.5, s + 0.5);
+      }
+    }
+    for (const b of this.world.buildings) {
+      if (!b.alive || !fog.isExplored(b.tileX, b.tileY)) continue;
+      ctx.fillStyle = b.team === Team.Player ? '#4d8dff' : '#ff5d4d';
+      ctx.fillRect(b.tileX * s - 1, b.tileY * s - 1, s + 2, s + 2);
+    }
+    for (const u of this.world.units) {
+      if (!u.alive) continue;
+      if (u.team === Team.Enemy && !fog.isVisiblePixel(u.x, u.y)) continue;
+      ctx.fillStyle = u.team === Team.Player ? '#9fd4ff' : '#ffb0a4';
+      ctx.fillRect((u.x / TILE) * s - 1, (u.y / TILE) * s - 1, 2.5, 2.5);
+    }
+    this.minimapTex.refresh();
+  }
+
+  // ==========================================================
+  // Messages, help, game over
+  // ==========================================================
+  showToast(msg: string): void {
+    if (this.toast) { this.toast.destroy(); this.toast = undefined; }
+    if (this.toastTimer) { this.toastTimer.remove(); this.toastTimer = undefined; }
+    const t = this.add.text(VIEW_W / 2, HUD_TOP + 34, msg, {
+      fontFamily: 'monospace', fontSize: '14px', color: '#ffe9a8',
+      backgroundColor: '#00000099', padding: { x: 10, y: 6 }
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(20005).setAlpha(0);
+    this.toast = t;
+    this.tweens.add({ targets: t, alpha: 1, duration: 180 });
+    this.toastTimer = this.time.delayedCall(3400, () => {
+      this.tweens.add({
+        targets: t, alpha: 0, duration: 400,
+        onComplete: () => { t.destroy(); if (this.toast === t) this.toast = undefined; }
+      });
+    });
+  }
+
+  private toggleHelp(force?: boolean): void {
+    this.helpOpen = force ?? !this.helpOpen;
+    if (this.helpPanel) {
+      for (const o of this.helpPanel) o.destroy();
+      this.helpPanel = undefined;
+    }
+    if (!this.helpOpen) return;
+    const objs: Phaser.GameObjects.GameObject[] = [];
+    const bg = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 760, 480, 0x0d1220, 0.97)
+      .setStrokeStyle(2, 0x3a4a63).setScrollFactor(0).setDepth(20006);
+    const title = this.add.text(VIEW_W / 2, VIEW_H / 2 - 200, 'FIELD MANUAL', {
+      fontFamily: 'monospace', fontSize: '24px', color: '#ffd34d'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(20007);
+    const body = this.add.text(VIEW_W / 2 - 350, VIEW_H / 2 - 160, [
+      'LEFT-DRAG  select units      LEFT-CLICK  select one',
+      'RIGHT-CLICK  move / attack / harvest gold (with a Worker selected)',
+      'WASD, arrows or screen edges  scroll camera',
+      'Minimap click  jump camera      ESC  cancel      H  close this panel',
+      '',
+      'BUILD:  select a Worker, then use the command card.',
+      'TRAIN:  select a building, then use the command card.',
+      '',
+      'NIGHT:  completed Keeps distill moonstone while night lasts.',
+      '        Nightshades (Keep, night only) see in the dark and hit',
+      '        harder after dusk — but all other vision shrinks.',
+      '        The enemy raids under cover of darkness. Keep torches',
+      '        (Watchtowers) near your workers.',
+      '',
+      'WIN:  raze every Night Coven building.'
+    ].join('\n'), {
+      fontFamily: 'monospace', fontSize: '14px', color: '#cfe3ff', lineSpacing: 6
+    }).setOrigin(0, 0).setScrollFactor(0).setDepth(20007);
+    objs.push(bg, title, body);
+    this.helpPanel = objs;
+  }
+
+  private checkGameOver(): void {
+    if (this.world.winner === null || this.gameOverShown) return;
+    this.gameOverShown = true;
+    const win = this.world.winner === Team.Player;
+
+    this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x000000, 0.72)
+      .setScrollFactor(0).setDepth(30000).setInteractive();
+    this.add.text(VIEW_W / 2, 260, win ? 'VICTORY' : 'DEFEAT', {
+      fontFamily: 'monospace', fontSize: '64px', fontStyle: 'bold',
+      color: win ? '#ffd34d' : '#ff5d4d'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(30001);
+    this.add.text(VIEW_W / 2, 330, win
+      ? 'The Night Coven is broken. The dawn is yours.'
+      : 'Your settlement has fallen to the night.', {
+      fontFamily: 'monospace', fontSize: '16px', color: '#cfe3ff'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(30001);
+
+    const btn = this.add.rectangle(VIEW_W / 2, 420, 240, 56, 0x1c2433)
+      .setStrokeStyle(2, 0x3a4a63).setScrollFactor(0).setDepth(30001).setInteractive();
+    this.add.text(VIEW_W / 2, 420, 'Play Again', {
+      fontFamily: 'monospace', fontSize: '18px', color: '#ffffff'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(30002);
+    btn.on('pointerover', () => btn.setFillStyle(0x2a3a55));
+    btn.on('pointerout', () => btn.setFillStyle(0x1c2433));
+    btn.on('pointerdown', () => {
+      sfx.click();
+      this.scene.restart();
+    });
+  }
+
+  // ==========================================================
+  // WorldHost implementation
+  // ==========================================================
+  spark(x: number, y: number, tint = 0xffffff): void {
+    const s = this.add.image(x, y, 'fx_spark').setTint(tint).setDepth(9500).setScale(0.8);
+    this.tweens.add({
+      targets: s, scale: 1.6, alpha: 0, duration: 180,
+      onComplete: () => s.destroy()
+    });
+  }
+
+  notifyAttack(): void {
+    if (this.attackAlertTimer > 0) return;
+    this.attackAlertTimer = 12;
+    this.showToast('Your settlement is under attack!');
+    sfx.hit();
+  }
+}

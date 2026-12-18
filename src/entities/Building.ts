@@ -1,0 +1,100 @@
+import { Entity } from './Entity';
+import type { World } from '../world/World';
+import {
+  TILE, Team, BuildingType, BuildingDef, BUILDING_DEFS, UNIT_DEFS,
+  CONSTRUCT_TIME, MOON_INTERVAL
+} from '../config';
+import type { UnitType } from '../config';
+
+export class Building extends Entity {
+  readonly kind = 'building' as const;
+  type: BuildingType;
+  def: BuildingDef;
+  tx: number;
+  ty: number;
+
+  underConstruction = true;
+  constructProgress = 0;
+  queue: UnitType[] = [];
+  trainProgress = 0;
+  attackCooldown = 0;
+  moonTimer = 0;
+
+  constructor(world: World, type: BuildingType, team: Team, tx: number, ty: number, completed: boolean) {
+    super(world, team);
+    this.type = type;
+    this.def = BUILDING_DEFS[type];
+    this.tx = tx;
+    this.ty = ty;
+    const size = this.def.size;
+    this.x = (tx + size / 2) * TILE;
+    this.y = (ty + size / 2) * TILE;
+    this.maxHp = this.def.hp;
+    this.underConstruction = !completed;
+    this.hp = completed ? this.def.hp : Math.floor(this.def.hp * 0.3);
+    this.radius = size * TILE * 0.45;
+    this.sprite = world.scene.add.image(this.x, this.y, `bld_${type}_${team}`);
+    this.sprite.setDepth(this.y);
+    world.map.claim(tx, ty, size, this.id);
+    world.buildings.push(this);
+  }
+
+  takeDamage(amount: number): void {
+    const wasAlive = this.alive;
+    super.takeDamage(amount);
+    if (wasAlive && this.alive && this.team === Team.Player) {
+      this.world.host.notifyAttack();
+    }
+  }
+
+  update(dt: number): void {
+    if (!this.alive) return;
+    const world = this.world;
+
+    // Construction
+    if (this.underConstruction) {
+      this.constructProgress += dt / CONSTRUCT_TIME;
+      if (this.constructProgress >= 1) {
+        this.underConstruction = false;
+        this.hp = this.maxHp;
+        world.host.showToast(`${this.def.name} completed`);
+      } else {
+        this.hp = Math.max(1, Math.floor(this.maxHp * (0.3 + 0.7 * this.constructProgress)));
+      }
+    }
+
+    // Moonstone distillation (the night economy)
+    if (this.def.moonAtNight && !this.underConstruction && world.dayNight.isNight) {
+      this.moonTimer += dt;
+      if (this.moonTimer >= MOON_INTERVAL) {
+        this.moonTimer = 0;
+        world.addMoon(this.team, 1);
+      }
+    }
+
+    // Watchtower auto-attack
+    if (this.def.attack && !this.underConstruction) {
+      this.attackCooldown -= dt;
+      if (this.attackCooldown <= 0) {
+        const target = world.acquireTargetForBuilding(this);
+        if (target) {
+          this.attackCooldown = this.def.attack.cooldown;
+          world.spawnProjectile(this.x, this.y - 10, target, this.def.attack.damage, this.team, null);
+        }
+      }
+    }
+
+    // Training queue
+    if (this.queue.length > 0 && !this.underConstruction) {
+      const type = this.queue[0];
+      this.trainProgress += dt * 1000;
+      if (this.trainProgress >= UNIT_DEFS[type].trainTime) {
+        this.trainProgress = 0;
+        this.queue.shift();
+        world.spawnUnitFrom(this, type);
+      }
+    } else {
+      this.trainProgress = 0;
+    }
+  }
+}
