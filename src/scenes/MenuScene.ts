@@ -98,8 +98,9 @@ export class MenuScene extends Phaser.Scene {
     const controls = [
       'LEFT-DRAG   select units',
       'RIGHT-CLICK move / attack / harvest',
-      'WASD / arrows / edges   scroll',
-      'P / SPACE   pause · MINIMAP jump',
+      'WASD / arrows / edges / mid-drag   pan',
+      'MINIMAP click or drag   jump camera',
+      'P / SPACE   pause',
       'ESC   cancel · H   field manual'
     ];
     this.add.text(690, cardY + 42, controls.join('\n'), {

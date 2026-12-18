@@ -210,6 +210,16 @@ export class World {
       const d = Phaser.Math.Distance.Between(u.x, u.y, b.x, b.y);
       if (d < bd) { bd = d; best = b; }
     }
+    if (!best) {
+      // emergency drop-off: after a Keep loss any completed own building
+      // accepts deposits, otherwise loaded workers strand forever
+      let bd2 = Infinity;
+      for (const b of this.buildings) {
+        if (!b.alive || b.team !== u.team || b.underConstruction) continue;
+        const d = Phaser.Math.Distance.Between(u.x, u.y, b.x, b.y);
+        if (d < bd2) { bd2 = d; best = b; }
+      }
+    }
     return best;
   }
 

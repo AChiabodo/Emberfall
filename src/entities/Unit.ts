@@ -145,13 +145,25 @@ export class Unit extends Entity {
 
     switch (this.state) {
       case 'idle': {
-        // a loaded worker with no orders heads home to deposit
-        if (this.def.harvest && this.carry > 0) {
-          const drop = world.nearestDropoff(this);
-          if (drop) {
+        if (this.def.harvest) {
+          if (this.carry > 0) {
+            // a loaded worker with no orders heads home to deposit
+            const drop = world.nearestDropoff(this);
+            if (drop) {
+              this.state = 'harvest';
+              this.harvestPhase = 'toDrop';
+              this.setPathTo(world, drop.x, drop.y);
+            }
+          } else if (this.mineTile) {
+            // self-heal: a lost/blocked path back to the mine must retry,
+            // not leave the worker idle forever with a mine still assigned
             this.state = 'harvest';
-            this.harvestPhase = 'toDrop';
-            this.setPathTo(world, drop.x, drop.y);
+            this.harvestPhase = 'toMine';
+            if (!this.setPathTo(world, (this.mineTile.x + 0.5) * TILE,
+              (this.mineTile.y + 0.5) * TILE)) {
+              this.state = 'idle';
+              this.harvestPhase = 'idle';
+            }
           }
         } else if (!this.def.harvest && this.acquireTimer <= 0) {
           this.acquireTimer = 0.4;

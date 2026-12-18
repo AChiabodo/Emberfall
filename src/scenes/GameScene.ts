@@ -8,7 +8,7 @@ import {
   TILE, MAP_W, MAP_H, WORLD_W, WORLD_H, VIEW_W, VIEW_H,
   HUD_TOP, HUD_BOTTOM, MINIMAP_SIZE,
   Team, Tile, UnitType, BuildingType, UNIT_DEFS, BUILDING_DEFS,
-  MINIMAP_COLORS, NOVA_RADIUS, SAVE_KEY
+  MINIMAP_COLORS, NOVA_RADIUS, SAVE_KEY, HARVEST_TIME
 } from '../config';
 import { sfx } from '../utils/audio';
 
@@ -41,6 +41,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private selected: Entity[] = [];
   private dragging = false;
+  private camPan = false;
+  private panStart = { x: 0, y: 0 };
+  private panScroll = { x: 0, y: 0 };
   private dragStart = { x: 0, y: 0 };
   private dragStartWorld = { x: 0, y: 0 };
 
@@ -228,6 +231,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     sfx.resume();
     if (this.gameOverShown) return;
     if (this.paused) return;
+    if (pointer.button === 1) {
+      // middle-mouse drag pans the camera (grab-the-world, like SC2/WC3:R)
+      this.camPan = true;
+      this.panStart = { x: pointer.x, y: pointer.y };
+      this.panScroll = { x: this.cam.scrollX, y: this.cam.scrollY };
+      return;
+    }
     if (this.helpOpen) {
       // ignore the very click that opened the panel, else it closes instantly
       if (this.time.now - this.helpOpenedAt > 300) this.toggleHelp(false);
@@ -259,6 +269,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   }
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
+    if (this.camPan) {
+      this.cam.scrollX = Phaser.Math.Clamp(
+        this.panScroll.x - (pointer.x - this.panStart.x), 0, WORLD_W - VIEW_W);
+      this.cam.scrollY = Phaser.Math.Clamp(
+        this.panScroll.y - (pointer.y - this.panStart.y), 0, WORLD_H - VIEW_H);
+      return;
+    }
     if (!this.dragging) return;
     const wx = pointer.x + this.cam.scrollX;
     const wy = pointer.y + this.cam.scrollY;
@@ -271,6 +288,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   }
 
   private onPointerUp(pointer: Phaser.Input.Pointer): void {
+    if (pointer.button === 1) { this.camPan = false; return; }
     if (!this.dragging) return;
     this.dragging = false;
     this.boxG.clear();
@@ -380,7 +398,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.ghost = this.add.image(0, 0, `bld_${type}_0`).setAlpha(0.6).setDepth(10001);
     this.ghostBox = this.add.graphics().setDepth(10001);
     sfx.click();
-    this.showToast(`Choose a location for the ${BUILDING_DEFS[type].name} — right-click to cancel`);
+    this.showToast(`Choose a location for the ${BUILDING_DEFS[type].name} — workers must stand close to raise it (right-click cancels)`);
   }
 
   private updateGhost(): void {
@@ -641,7 +659,15 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       if (isBuilding) {
         const b = e;
         if (b.underConstruction) {
-          drawBar(e.x, e.y - (b.def.size * TILE) / 2 - 16, 44, b.constructProgress, 0xffd34d);
+          const by = e.y - (b.def.size * TILE) / 2 - 16;
+          drawBar(e.x, by, 44, b.constructProgress,
+            b.buildersHere > 0 ? 0xffd34d : 0x777f8d);
+          if (b.buildersHere === 0) {
+            // stalled: no worker on site — mark it clearly
+            g.fillStyle(0xffd34d, 1);
+            g.fillRect(e.x - 1.5, by - 13, 3, 8);
+            g.fillCircle(e.x, by - 3, 2);
+          }
         } else if (b.queue.length > 0) {
           const def = UNIT_DEFS[b.queue[0]];
           drawBar(e.x, e.y - (b.def.size * TILE) / 2 - 16, 44,
@@ -669,6 +695,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         if (u.carry > 0) {
           g.fillStyle(0xffd34d, 1);
           g.fillCircle(e.x + e.radius, e.y - e.radius, 3);
+        }
+        if (u.state === 'harvest' && u.harvestPhase === 'mining') {
+          drawBar(e.x, e.y - e.radius - 9, 18,
+            Math.min(1, u.harvestTimer / HARVEST_TIME), 0xffd34d);
         }
       }
     }
@@ -813,6 +843,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       this.selName.setText(b.def.name + (b.underConstruction ? ' (rising…)' : ''));
       this.selInfo.setText(
         `HP ${Math.ceil(b.hp)}/${b.maxHp}` +
+        (b.underConstruction
+          ? `\n${b.buildersHere > 0 ? `Workers on site: ${b.buildersHere}` : 'Needs workers on site!'}`
+          : '') +
         (b.queue.length ? `\nQueue: ${b.queue.length}` : '') +
         (b.rally ? '\nRally set' : '')
       );
@@ -821,6 +854,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       this.selName.setText(sel.length > 1 ? `${sel.length} ${u.def.name}s` : u.def.name);
       this.selInfo.setText(
         `HP ${Math.ceil(u.hp)}/${u.maxHp}` +
+        (u.def.harvest
+          ? `\n${u.harvestPhase === 'mining' ? 'Mining gold'
+            : u.harvestPhase === 'toDrop' ? 'Hauling to drop-off'
+            : u.harvestPhase === 'toMine' ? 'Heading to gold' : 'Idle'}`
+          : '') +
         (u.carry ? `\nCarrying ${u.carry}g` : '') +
         (u.type === UnitType.Hero && u.novaCooldown > 0
           ? `\nNova: ${Math.ceil(u.novaCooldown)}s` : '')
@@ -974,10 +1012,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const body = this.add.text(VIEW_W / 2, VIEW_H / 2 - 176, [
       'LEFT-DRAG  select units      LEFT-CLICK  select one',
       'RIGHT-CLICK  move / attack / harvest gold (with a Worker selected)',
-      'WASD, arrows or screen edges  scroll camera',
+      'WASD / arrows / edges / middle-drag  scroll camera',
       'Minimap click  jump camera      ESC  cancel      H  close this panel',
       '',
       'BUILD:  select a Worker, then use the command card.',
+      '        Workers must stand at the site to raise it.',
       'TRAIN:  select a building, then use the command card.',
       '',
       'NIGHT:  completed Keeps distill moonstone while night lasts.',

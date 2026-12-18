@@ -29,6 +29,19 @@ export class AIController {
     }
   }
 
+  /** Place a building and march the two nearest workers to the site so the
+   *  construction actually progresses (buildings need workers on site). */
+  private raise(type: BuildingType, x: number, y: number): void {
+    const b = this.world.placeBuilding(type, x, y, this.team);
+    if (typeof b === 'string') return;
+    const ws = this.world.units
+      .filter(u => u.alive && u.team === this.team && u.def.harvest && u.state !== 'attack')
+      .sort((a, c) =>
+        Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(c.x - b.x, c.y - b.y))
+      .slice(0, 2);
+    this.world.commandMove(ws, b.x, b.y);
+  }
+
   private decide(): void {
     const w = this.world;
     const mine = w.unitsOf(this.team);
@@ -44,7 +57,7 @@ export class AIController {
     if (keeps.length === 0) {
       if (workers.length > 0 && gold >= BUILDING_DEFS[BuildingType.Keep].costGold) {
         const spot = w.findFreeSpotNear(BuildingType.Keep, workers[0].x, workers[0].y);
-        if (spot) w.placeBuilding(BuildingType.Keep, spot.x, spot.y, this.team);
+        if (spot) this.raise(BuildingType.Keep, spot.x, spot.y);
       }
       return;
     }
@@ -72,13 +85,13 @@ export class AIController {
     const towerCount = blds.filter(b => b.type === BuildingType.Tower).length;
     if (!hasBarracks && t > 25 && gold >= BUILDING_DEFS[BuildingType.Barracks].costGold + 120) {
       const spot = w.findFreeSpotNear(BuildingType.Barracks, keep.x, keep.y);
-      if (spot) w.placeBuilding(BuildingType.Barracks, spot.x, spot.y, this.team);
+      if (spot) this.raise(BuildingType.Barracks, spot.x, spot.y);
     } else if (!hasRange && t > 70 && gold >= BUILDING_DEFS[BuildingType.Range].costGold + 120) {
       const spot = w.findFreeSpotNear(BuildingType.Range, keep.x, keep.y);
-      if (spot) w.placeBuilding(BuildingType.Range, spot.x, spot.y, this.team);
+      if (spot) this.raise(BuildingType.Range, spot.x, spot.y);
     } else if (towerCount < 2 && t > 110 && gold >= BUILDING_DEFS[BuildingType.Tower].costGold + 200) {
       const spot = w.findFreeSpotNear(BuildingType.Tower, keep.x, keep.y);
-      if (spot) w.placeBuilding(BuildingType.Tower, spot.x, spot.y, this.team);
+      if (spot) this.raise(BuildingType.Tower, spot.x, spot.y);
     }
 
     // Army production (queue-aware)

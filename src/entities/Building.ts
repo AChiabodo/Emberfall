@@ -1,3 +1,4 @@
+import * as Phaser from 'phaser';
 import { Entity } from './Entity';
 import type { World } from '../world/World';
 import {
@@ -15,6 +16,7 @@ export class Building extends Entity {
 
   underConstruction = true;
   constructProgress = 0;
+  buildersHere = 0;
   queue: UnitType[] = [];
   trainProgress = 0;
   rally: { x: number; y: number } | null = null;
@@ -52,9 +54,17 @@ export class Building extends Entity {
     if (!this.alive) return;
     const world = this.world;
 
-    // Construction
+    // Construction — needs at least one team worker on site; each extra
+    // worker (up to three) speeds the work up
     if (this.underConstruction) {
-      this.constructProgress += dt / CONSTRUCT_TIME;
+      const reach = (this.def.size * TILE) / 2 + TILE * 1.5;
+      let n = 0;
+      for (const u of world.units) {
+        if (u.alive && u.team === this.team && u.def.harvest &&
+          Phaser.Math.Distance.Between(u.x, u.y, this.x, this.y) <= reach) n++;
+      }
+      this.buildersHere = n;
+      if (n > 0) this.constructProgress += (dt / CONSTRUCT_TIME) * Math.min(n, 3);
       if (this.constructProgress >= 1) {
         this.underConstruction = false;
         this.hp = this.maxHp;
@@ -72,6 +82,8 @@ export class Building extends Entity {
       } else {
         this.hp = Math.max(1, Math.floor(this.maxHp * (0.3 + 0.7 * this.constructProgress)));
       }
+    } else {
+      this.buildersHere = 0;
     }
 
     // Moonstone distillation (the night economy)
