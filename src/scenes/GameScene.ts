@@ -11,6 +11,8 @@ import {
   MINIMAP_COLORS, NOVA_RADIUS, SAVE_KEY, HARVEST_TIME
 } from '../config';
 import { sfx } from '../utils/audio';
+import { DISPLAY_FONT, BODY_FONT, woodBar, framePanel, woodButton } from '../art/ui';
+import { PAL } from '../art/palette';
 
 export interface SaveGame {
   v: 1;
@@ -73,7 +75,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private minimapTex!: Phaser.Textures.CanvasTexture;
   private minimapImg!: Phaser.GameObjects.Image;
   private minimapTimer = 0;
-  private toast?: Phaser.GameObjects.Text;
+  private toast?: Phaser.GameObjects.Container;
   private toastTimer?: Phaser.Time.TimerEvent;
   private helpOpen = false;
   private helpOpenedAt = 0;
@@ -135,7 +137,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.boxG = this.add.graphics().setDepth(10002);
     this.targetG = this.add.graphics().setDepth(10002);
 
-    this.nightOverlay = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x0a1030, 1)
+    this.nightOverlay = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x14234a, 1)
       .setScrollFactor(0).setDepth(19999).setAlpha(0);
 
     this.buildHUD();
@@ -506,7 +508,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (!this.paused) return;
     this.cancelModes();
     this.pausedTag = this.add.text(VIEW_W / 2, 84, 'PAUSED', {
-      fontFamily: 'monospace', fontSize: '20px', color: '#ffd34d'
+      fontFamily: DISPLAY_FONT, fontSize: '20px', fontStyle: 'bold', color: '#f0c25a'
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30000);
   }
 
@@ -523,12 +525,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (this.pausedTag) { this.pausedTag.destroy(); this.pausedTag = undefined; }
     this.destroyPausePanel();
     const objs: Phaser.GameObjects.GameObject[] = [];
-    objs.push(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x05060a, 0.65)
+    objs.push(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x0d0a08, 0.7)
       .setScrollFactor(0).setDepth(30000));
-    objs.push(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 460, 360, 0x10141f, 0.97)
-      .setStrokeStyle(1, 0x3a4a63).setScrollFactor(0).setDepth(30001));
+    objs.push(...framePanel(this, VIEW_W / 2, VIEW_H / 2, 460, 360, 30001));
     objs.push(this.add.text(VIEW_W / 2, VIEW_H / 2 - 140, 'PAUSED', {
-      fontFamily: 'monospace', fontSize: '26px', color: '#ffd34d'
+      fontFamily: DISPLAY_FONT, fontSize: '26px', fontStyle: 'bold', color: '#f0c25a'
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30002));
     const actions: Array<[string, () => void]> = [
       ['Resume', () => this.togglePause(false)],
@@ -539,13 +540,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     ];
     actions.forEach(([label, cb], i) => {
       const y = VIEW_H / 2 - 80 + i * 46;
-      const rect = this.add.rectangle(VIEW_W / 2, y, 260, 40, 0x1c2433)
-        .setStrokeStyle(1, 0x3a4a63).setScrollFactor(0).setDepth(30002).setInteractive();
+      const rect = woodButton(this, VIEW_W / 2, y, 260, 40, 30002);
       const txt = this.add.text(VIEW_W / 2, y, label, {
-        fontFamily: 'monospace', fontSize: '14px', color: '#cfe3ff'
+        fontFamily: BODY_FONT, fontSize: '14px', color: '#f0e6d2'
       }).setOrigin(0.5).setScrollFactor(0).setDepth(30003);
-      rect.on('pointerover', () => rect.setFillStyle(0x2a3a55));
-      rect.on('pointerout', () => rect.setFillStyle(0x1c2433));
       rect.on('pointerdown', () => { sfx.click(); cb(); });
       objs.push(rect, txt);
     });
@@ -664,7 +662,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const g = this.barsG;
     g.clear();
     const drawBar = (x: number, y: number, w: number, pct: number, color: number): void => {
-      g.fillStyle(0x000000, 0.6);
+      g.fillStyle(0x1a1410, 0.75);
       g.fillRect(x - w / 2, y, w, 5);
       g.fillStyle(color, 1);
       g.fillRect(x - w / 2 + 1, y + 1, Math.max(0, (w - 2) * pct), 3);
@@ -676,7 +674,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       const isBuilding = e instanceof Building;
 
       if (e.selected) {
-        g.lineStyle(2, 0x7cfc00, 0.9);
+        g.lineStyle(2, 0xe8c56a, 0.9);
         if (isBuilding) {
           const b = e;
           g.strokeRect(b.tx * TILE + 2, b.ty * TILE + 2, b.def.size * TILE - 4, b.def.size * TILE - 4);
@@ -687,7 +685,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
       if (e.hp < e.maxHp || e.selected) {
         const pct = e.hp / e.maxHp;
-        const color = pct > 0.5 ? 0x53d153 : pct > 0.25 ? 0xffb020 : 0xff4444;
+        const color = pct > 0.5 ? 0x9acd5a : pct > 0.25 ? 0xe8b23c : 0xc4453a;
         const w = isBuilding ? 44 : 26;
         const yOff = isBuilding
           ? -((e as Building).def.size * TILE) / 2 - 8
@@ -700,44 +698,46 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         if (b.underConstruction) {
           const by = e.y - (b.def.size * TILE) / 2 - 16;
           drawBar(e.x, by, 44, b.constructProgress,
-            b.buildersHere > 0 ? 0xffd34d : 0x777f8d);
+            b.buildersHere > 0 ? 0xf0c25a : 0x6f6b66);
           if (b.buildersHere === 0) {
             // stalled: no worker on site — mark it clearly
-            g.fillStyle(0xffd34d, 1);
+            g.fillStyle(0xf0c25a, 1);
             g.fillRect(e.x - 1.5, by - 13, 3, 8);
             g.fillCircle(e.x, by - 3, 2);
           }
         } else if (b.queue.length > 0) {
           const def = UNIT_DEFS[b.queue[0]];
           drawBar(e.x, e.y - (b.def.size * TILE) / 2 - 16, 44,
-            Math.min(1, b.trainProgress / def.trainTime), 0x66d9ff);
+            Math.min(1, b.trainProgress / def.trainTime), 0x7fd0d8);
           // queue pips: one marker per queued unit, current one highlighted
           const n = b.queue.length;
           const py = e.y - (b.def.size * TILE) / 2 - 28;
           for (let i = 0; i < n; i++) {
             const px = e.x - (n - 1) * 6 + i * 12;
-            g.fillStyle(0x000000, 0.6);
+            g.fillStyle(0x1a1410, 0.75);
             g.fillRect(px - 4, py - 4, 9, 9);
-            g.fillStyle(i === 0 ? 0x66d9ff : 0xcfe3ff, 1);
+            g.fillStyle(i === 0 ? 0x7fd0d8 : 0xe8e0cc, 1);
             g.fillRect(px - 3, py - 3, 7, 7);
           }
         }
         if (b.rally) {
-          g.lineStyle(2, 0x53d153, 0.9);
+          g.lineStyle(2, 0xe8e0cc, 0.9);
           g.lineBetween(b.rally.x, b.rally.y, b.rally.x, b.rally.y - 20);
-          g.fillStyle(b.team === Team.Player ? 0x53a1ff : 0xff5555, 0.95);
+          g.fillStyle(b.team === Team.Player ? 0x6e9fd0 : 0xb04a36, 0.95);
           g.fillTriangle(b.rally.x, b.rally.y - 20, b.rally.x + 12, b.rally.y - 16,
             b.rally.x, b.rally.y - 12);
+          g.fillStyle(b.team === Team.Player ? 0x9fc4e8 : 0xd06a52, 1);
+          g.fillRect(b.rally.x, b.rally.y - 20, 3, 3);
         }
       } else {
         const u = e as Unit;
         if (u.carry > 0) {
-          g.fillStyle(0xffd34d, 1);
+          g.fillStyle(0xf0c25a, 1);
           g.fillCircle(e.x + e.radius, e.y - e.radius, 3);
         }
         if (u.state === 'harvest' && u.harvestPhase === 'mining') {
           drawBar(e.x, e.y - e.radius - 9, 18,
-            Math.min(1, u.harvestTimer / HARVEST_TIME), 0xffd34d);
+            Math.min(1, u.harvestTimer / HARVEST_TIME), 0xf0c25a);
         }
       }
     }
@@ -749,15 +749,15 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const wx = p.x + this.cam.scrollX;
     const wy = p.y + this.cam.scrollY;
     if (this.targetingNova) {
-      this.targetG.lineStyle(2, 0x9fe8ff, 0.9);
+      this.targetG.lineStyle(2, 0x7fd0d8, 0.9);
       this.targetG.strokeCircle(wx, wy, NOVA_RADIUS);
     } else if (this.targetingAttackMove) {
-      this.targetG.lineStyle(2, 0xffd34d, 0.9);
+      this.targetG.lineStyle(2, 0xf0c25a, 0.9);
       this.targetG.strokeCircle(wx, wy, 14);
       this.targetG.lineBetween(wx - 20, wy, wx + 20, wy);
       this.targetG.lineBetween(wx, wy - 20, wx, wy + 20);
     } else if (this.targetingRally) {
-      this.targetG.lineStyle(2, 0x53d153, 0.9);
+      this.targetG.lineStyle(2, 0xe8e0cc, 0.9);
       this.targetG.strokeCircle(wx, wy, 14);
       this.targetG.lineBetween(wx, wy - 18, wx, wy + 18);
     }
@@ -771,66 +771,74 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   // HUD
   // ==========================================================
   private buildHUD(): void {
-    // --- top bar ---
-    this.add.rectangle(VIEW_W / 2, HUD_TOP / 2, VIEW_W, HUD_TOP, 0x10141f)
-      .setScrollFactor(0).setDepth(20001);
-    this.add.rectangle(VIEW_W / 2, HUD_TOP - 1, VIEW_W, 2, 0x2a3a55)
-      .setScrollFactor(0).setDepth(20001);
+    // --- top resource bar: carved wood, brass edge ---
+    woodBar(this, VIEW_W / 2, HUD_TOP / 2, VIEW_W, HUD_TOP, 20001, 'bottom');
 
     this.add.image(16, HUD_TOP / 2, 'icon_gold').setScrollFactor(0).setDepth(20002);
     this.goldText = this.add.text(30, HUD_TOP / 2, '0', {
-      fontFamily: 'monospace', fontSize: '16px', color: '#ffd34d'
+      fontFamily: BODY_FONT, fontSize: '16px', color: '#f0c25a'
     }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
 
     this.add.image(130, HUD_TOP / 2, 'icon_moon').setScrollFactor(0).setDepth(20002);
     this.moonText = this.add.text(144, HUD_TOP / 2, '0', {
-      fontFamily: 'monospace', fontSize: '16px', color: '#9fe8ff'
+      fontFamily: BODY_FONT, fontSize: '16px', color: '#b8f0f0'
     }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
 
     this.phaseIcon = this.add.image(VIEW_W - 260, HUD_TOP / 2, 'icon_sun')
       .setScrollFactor(0).setDepth(20002);
     this.phaseText = this.add.text(VIEW_W - 240, HUD_TOP / 2, 'DAY', {
-      fontFamily: 'monospace', fontSize: '14px', color: '#ffd34d'
+      fontFamily: BODY_FONT, fontSize: '14px', color: '#f0c25a'
     }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
 
-    this.add.rectangle(VIEW_W - 180, HUD_TOP / 2, 120, 10, 0x222a3a)
-      .setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
-    this.phaseBar = this.add.rectangle(VIEW_W - 180, HUD_TOP / 2, 120, 10, 0xffd34d)
+    this.add.rectangle(VIEW_W - 180, HUD_TOP / 2, 120, 10, PAL.uiPanelDeep)
+      .setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002)
+      .setStrokeStyle(1, PAL.uiGoldDim);
+    this.phaseBar = this.add.rectangle(VIEW_W - 180, HUD_TOP / 2, 120, 10, 0xf0c25a)
       .setOrigin(0, 0.5).setScrollFactor(0).setDepth(20003);
 
-    const helpBtn = this.add.rectangle(VIEW_W - 30, HUD_TOP / 2, 30, 30, 0x1c2433)
-      .setStrokeStyle(1, 0x3a4a63).setScrollFactor(0).setDepth(20002).setInteractive();
+    const helpBtn = woodButton(this, VIEW_W - 30, HUD_TOP / 2, 30, 30, 20002);
     this.add.text(VIEW_W - 30, HUD_TOP / 2, '?', {
-      fontFamily: 'monospace', fontSize: '16px', color: '#cfe3ff'
+      fontFamily: DISPLAY_FONT, fontSize: '16px', color: '#f0e6d2'
     }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
     helpBtn.on('pointerdown', () => this.toggleHelp());
 
-    // --- bottom panel ---
-    this.add.rectangle(VIEW_W / 2, VIEW_H - HUD_BOTTOM / 2, VIEW_W, HUD_BOTTOM, 0x10141f)
-      .setScrollFactor(0).setDepth(20001);
+    // --- bottom panel: command wood with brass top edge ---
+    woodBar(this, VIEW_W / 2, VIEW_H - HUD_BOTTOM / 2, VIEW_W, HUD_BOTTOM, 20001, 'top');
     this.hintText = this.add.text(CMD_X + 4, CMD_Y + 30, 'Select a unit or building to give orders', {
-      fontFamily: 'monospace', fontSize: '12px', color: '#5a6a85'
+      fontFamily: BODY_FONT, fontSize: '12px', color: '#bfae8f'
     }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
-    this.add.rectangle(VIEW_W / 2, VIEW_H - HUD_BOTTOM + 1, VIEW_W, 2, 0x2a3a55)
-      .setScrollFactor(0).setDepth(20001);
 
+    // selection portrait in a framed leather recess
+    this.add.rectangle(40, VIEW_H - HUD_BOTTOM / 2, 58, 58, PAL.uiLeather)
+      .setScrollFactor(0).setDepth(20002).setStrokeStyle(1, PAL.uiGoldDim);
     this.selPortrait = this.add.image(40, VIEW_H - HUD_BOTTOM / 2, 'unit_0_0')
-      .setScrollFactor(0).setDepth(20002).setVisible(false);
+      .setScrollFactor(0).setDepth(20003).setVisible(false);
+    // name plate on parchment
+    this.add.rectangle(202, VIEW_H - HUD_BOTTOM + 24, 264, 24, PAL.uiParchment)
+      .setScrollFactor(0).setDepth(20002).setStrokeStyle(1, PAL.uiGoldDim);
     this.selName = this.add.text(76, VIEW_H - HUD_BOTTOM + 24, '', {
-      fontFamily: 'monospace', fontSize: '14px', color: '#ffffff'
-    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
+      fontFamily: BODY_FONT, fontSize: '14px', fontStyle: 'bold', color: '#3a2c1e'
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20003);
     this.selInfo = this.add.text(76, VIEW_H - HUD_BOTTOM + 48, '', {
-      fontFamily: 'monospace', fontSize: '12px', color: '#9fb3d1'
+      fontFamily: BODY_FONT, fontSize: '12px', color: '#e8dcc0'
     }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
 
-    // --- minimap ---
+    // --- minimap in an ornate carved frame ---
     if (this.textures.exists('minimap')) this.textures.remove('minimap');
     this.minimapTex = this.textures.createCanvas('minimap', MINIMAP_SIZE, MINIMAP_SIZE)!;
+    this.add.rectangle(MM_X + MINIMAP_SIZE / 2, MM_Y + MINIMAP_SIZE / 2,
+      MINIMAP_SIZE + 16, MINIMAP_SIZE + 16, PAL.uiPanel)
+      .setScrollFactor(0).setDepth(20002);
     this.minimapImg = this.add.image(MM_X, MM_Y, 'minimap')
-      .setOrigin(0, 0).setScrollFactor(0).setDepth(20002).setInteractive();
+      .setOrigin(0, 0).setScrollFactor(0).setDepth(20003).setInteractive();
     this.add.rectangle(MM_X + MINIMAP_SIZE / 2, MM_Y + MINIMAP_SIZE / 2,
       MINIMAP_SIZE + 4, MINIMAP_SIZE + 4)
-      .setStrokeStyle(2, 0x3a4a63).setScrollFactor(0).setDepth(20004);
+      .setStrokeStyle(2, PAL.uiGold).setScrollFactor(0).setDepth(20004);
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      this.add.rectangle(MM_X + MINIMAP_SIZE / 2 + sx * (MINIMAP_SIZE / 2 + 4),
+        MM_Y + MINIMAP_SIZE / 2 + sy * (MINIMAP_SIZE / 2 + 4), 6, 6, PAL.uiGold)
+        .setScrollFactor(0).setDepth(20004);
+    }
     this.minimapImg.on('pointerdown', (pointer: Phaser.Input.Pointer) => this.minimapJump(pointer));
     this.minimapImg.on('pointermove', (pointer: Phaser.Input.Pointer) => {
       if (pointer.isDown) this.minimapJump(pointer);
@@ -851,6 +859,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const dn = this.world.dayNight;
     this.phaseIcon.setTexture(dn.isNight ? 'icon_moon' : 'icon_sun');
     this.phaseText.setText(dn.isNight ? `NIGHT ${Math.ceil(dn.timeLeft)}s` : `DAY ${Math.ceil(dn.timeLeft)}s`);
+    this.phaseText.setColor(dn.isNight ? '#b8f0f0' : '#f0c25a');
     this.phaseBar.setScale(Math.max(0.001, dn.phaseProgress), 1);
 
     this.refreshSelectionInfo();
@@ -970,19 +979,17 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     cb: () => void, dim = false
   ): void {
     const cx = bx + 28, cy = by + 30;
-    const rect = this.add.rectangle(cx, cy, 56, 60, 0x1c2433)
-      .setStrokeStyle(1, 0x3a4a63).setScrollFactor(0).setDepth(20002).setInteractive();
+    const rect = woodButton(this, cx, cy, 56, 60, 20002);
     const icon = this.add.image(cx, by + 22, iconKey).setScrollFactor(0).setDepth(20003);
+    if (dim) icon.setAlpha(0.45);
     const texSize = Math.max(icon.width, icon.height);
     icon.setScale(Math.min(1, 34 / texSize));
     const labelT = this.add.text(cx, by + 44, label, {
-      fontFamily: 'monospace', fontSize: '9px', color: '#cfe3ff'
+      fontFamily: BODY_FONT, fontSize: '10px', color: '#f0e6d2'
     }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
     const costT = this.add.text(cx, by + 54, cost, {
-      fontFamily: 'monospace', fontSize: '8px', color: dim ? '#8a93a5' : '#ffd34d'
+      fontFamily: BODY_FONT, fontSize: '9px', color: dim ? '#8a7a5c' : '#f0c25a'
     }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
-    rect.on('pointerover', () => rect.setFillStyle(0x2a3a55));
-    rect.on('pointerout', () => rect.setFillStyle(0x1c2433));
     rect.on('pointerdown', () => { sfx.resume(); cb(); });
     this.cmdButtons.push(rect, icon, labelT, costT);
   }
@@ -1002,13 +1009,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
     for (const b of this.world.buildings) {
       if (!b.alive || !fog.isExplored(b.tileX, b.tileY)) continue;
-      ctx.fillStyle = b.team === Team.Player ? '#4d8dff' : '#ff5d4d';
+      ctx.fillStyle = b.team === Team.Player ? '#6e9fd0' : '#b04a36';
       ctx.fillRect(b.tileX * s - 1, b.tileY * s - 1, s + 2, s + 2);
     }
     for (const u of this.world.units) {
       if (!u.alive) continue;
       if (u.team === Team.Enemy && !fog.isVisiblePixel(u.x, u.y)) continue;
-      ctx.fillStyle = u.team === Team.Player ? '#9fd4ff' : '#ffb0a4';
+      ctx.fillStyle = u.team === Team.Player ? '#9fc4e8' : '#d06a52';
       ctx.fillRect((u.x / TILE) * s - 1, (u.y / TILE) * s - 1, 2.5, 2.5);
     }
     this.minimapTex.refresh();
@@ -1020,16 +1027,20 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   showToast(msg: string): void {
     if (this.toast) { this.toast.destroy(); this.toast = undefined; }
     if (this.toastTimer) { this.toastTimer.remove(); this.toastTimer = undefined; }
-    const t = this.add.text(VIEW_W / 2, HUD_TOP + 34, msg, {
-      fontFamily: 'monospace', fontSize: '14px', color: '#ffe9a8',
-      backgroundColor: '#00000099', padding: { x: 10, y: 6 }
-    }).setOrigin(0.5).setScrollFactor(0).setDepth(20005).setAlpha(0);
-    this.toast = t;
-    this.tweens.add({ targets: t, alpha: 1, duration: 180 });
+    // parchment note: ink text on a parchment strip with brass edge
+    const t = this.add.text(0, 0, msg, {
+      fontFamily: BODY_FONT, fontSize: '14px', color: '#3a2c1e'
+    }).setOrigin(0.5);
+    const bg = this.add.rectangle(0, 0, t.width + 28, t.height + 14, PAL.uiParchment)
+      .setStrokeStyle(1, PAL.uiGoldDim);
+    const c = this.add.container(VIEW_W / 2, HUD_TOP + 34, [bg, t])
+      .setScrollFactor(0).setDepth(20005).setAlpha(0);
+    this.toast = c;
+    this.tweens.add({ targets: c, alpha: 1, duration: 180 });
     this.toastTimer = this.time.delayedCall(3400, () => {
       this.tweens.add({
-        targets: t, alpha: 0, duration: 400,
-        onComplete: () => { t.destroy(); if (this.toast === t) this.toast = undefined; }
+        targets: c, alpha: 0, duration: 400,
+        onComplete: () => { c.destroy(); if (this.toast === c) this.toast = undefined; }
       });
     });
   }
@@ -1043,12 +1054,14 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
     if (!this.helpOpen) return;
     const objs: Phaser.GameObjects.GameObject[] = [];
-    const bg = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 760, 480, 0x0d1220, 0.97)
-      .setStrokeStyle(2, 0x3a4a63).setScrollFactor(0).setDepth(20006);
+    const bg = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 760, 480, PAL.uiParchment)
+      .setStrokeStyle(2, PAL.uiGoldDim).setScrollFactor(0).setDepth(20006);
     const title = this.add.text(VIEW_W / 2, VIEW_H / 2 - 200, 'FIELD MANUAL', {
-      fontFamily: 'monospace', fontSize: '24px', color: '#ffd34d'
+      fontFamily: DISPLAY_FONT, fontSize: '26px', fontStyle: 'bold', color: '#5a4632'
     }).setOrigin(0.5).setScrollFactor(0).setDepth(20007);
-    const body = this.add.text(VIEW_W / 2, VIEW_H / 2 - 176, [
+    const rule = this.add.rectangle(VIEW_W / 2, VIEW_H / 2 - 172, 420, 2, PAL.uiGoldDim)
+      .setScrollFactor(0).setDepth(20007);
+    const body = this.add.text(VIEW_W / 2, VIEW_H / 2 - 164, [
       'LEFT-DRAG  select units      LEFT-CLICK  select one',
       'RIGHT-CLICK  move / attack / harvest gold (with a Worker selected)',
       'WASD / arrows / edges / middle-drag  scroll camera',
@@ -1067,9 +1080,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       '',
       'WIN:  raze every Night Coven building.'
     ].join('\n'), {
-      fontFamily: 'monospace', fontSize: '14px', color: '#cfe3ff', lineSpacing: 7, align: 'center'
+      fontFamily: BODY_FONT, fontSize: '14px', color: '#3a2c1e', lineSpacing: 7, align: 'center'
     }).setOrigin(0.5, 0).setScrollFactor(0).setDepth(20007);
-    objs.push(bg, title, body);
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) {
+      objs.push(this.add.rectangle(VIEW_W / 2 + sx * 368, VIEW_H / 2 + sy * 228, 6, 6, PAL.uiGoldDim)
+        .setScrollFactor(0).setDepth(20007));
+    }
+    objs.push(bg, title, rule, body);
     this.helpPanel = objs;
   }
 
@@ -1078,25 +1095,22 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.gameOverShown = true;
     const win = this.world.winner === Team.Player;
 
-    this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x000000, 0.72)
+    this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x0d0a08, 0.78)
       .setScrollFactor(0).setDepth(30000).setInteractive();
     this.add.text(VIEW_W / 2, 260, win ? 'VICTORY' : 'DEFEAT', {
-      fontFamily: 'monospace', fontSize: '64px', fontStyle: 'bold',
-      color: win ? '#ffd34d' : '#ff5d4d'
+      fontFamily: DISPLAY_FONT, fontSize: '64px', fontStyle: 'bold',
+      color: win ? '#f0c25a' : '#c4453a'
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30001);
     this.add.text(VIEW_W / 2, 330, win
       ? 'The Night Coven is broken. The dawn is yours.'
       : 'Your settlement has fallen to the night.', {
-      fontFamily: 'monospace', fontSize: '16px', color: '#cfe3ff'
+      fontFamily: BODY_FONT, fontSize: '16px', color: '#e8dcc0'
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30001);
 
-    const btn = this.add.rectangle(VIEW_W / 2, 420, 240, 56, 0x1c2433)
-      .setStrokeStyle(2, 0x3a4a63).setScrollFactor(0).setDepth(30001).setInteractive();
+    const btn = woodButton(this, VIEW_W / 2, 420, 240, 56, 30001);
     this.add.text(VIEW_W / 2, 420, 'Play Again', {
-      fontFamily: 'monospace', fontSize: '18px', color: '#ffffff'
+      fontFamily: DISPLAY_FONT, fontSize: '18px', color: '#f0e6d2'
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30002);
-    btn.on('pointerover', () => btn.setFillStyle(0x2a3a55));
-    btn.on('pointerout', () => btn.setFillStyle(0x1c2433));
     btn.on('pointerdown', () => {
       sfx.click();
       this.scene.restart();
