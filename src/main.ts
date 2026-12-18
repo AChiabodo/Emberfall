@@ -11,6 +11,9 @@ const game = new Phaser.Game({
   height: VIEW_H,
   backgroundColor: '#0b0e14',
   disableContextMenu: true,
+  // pixel-art pipeline: no smoothing, rounded positions keep the grid crisp
+  pixelArt: true,
+  roundPixels: true,
   scale: {
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH
