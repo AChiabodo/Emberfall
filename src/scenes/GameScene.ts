@@ -83,6 +83,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private attackAlertTimer = 0;
   private paused = false;
   private pausePanel?: Phaser.GameObjects.GameObject[];
+  private pausedTag?: Phaser.GameObjects.Text;
   private targetingRally = false;
   private worldSeed = 0;
 
@@ -112,6 +113,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.attackAlertTimer = 0;
     this.paused = false;
     this.pausePanel = undefined;
+    this.pausedTag = undefined;
     this.targetingRally = false;
 
     this.worldSeed = data?.save ? data.save.seed : (Math.random() * 1e9) | 0;
@@ -166,12 +168,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         Phaser.Input.Keyboard.JustDown(this.keys.space)) {
       this.togglePause();
     }
+    // keys stay live while paused so ESC/H can open or close menus
+    this.handleKeys();
     if (this.paused) return;
     this.world.update(dt);
     if (!this.gameOverShown) this.ai.update(dt);
 
     this.handleCamera(dt);
-    this.handleKeys();
     this.cleanSelection();
     this.updateGhost();
     this.renderVisibility();
@@ -215,9 +218,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (Phaser.Input.Keyboard.JustDown(this.keys.esc)) {
       if (this.helpOpen) this.toggleHelp(false);
       else if (this.placing !== null || this.targetingNova || this.targetingAttackMove || this.targetingRally) this.cancelModes();
-      else this.setSelection([]);
+      else if (this.pausePanel) this.togglePause(false);
+      else this.openPauseMenu();
     }
-    if (Phaser.Input.Keyboard.JustDown(this.keys.h)) this.toggleHelp();
+    if (Phaser.Input.Keyboard.JustDown(this.keys.h) && !this.pausePanel) this.toggleHelp();
   }
 
   private isOverHUD(p: Phaser.Input.Pointer): boolean {
@@ -426,7 +430,15 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (typeof res === 'string') {
       this.showToast(res);
     } else {
+      // march the selected workers to the fresh site so construction starts
+      const builders = this.selected.filter(
+        e => e instanceof Unit && e.def.harvest) as Unit[];
+      const name = BUILDING_DEFS[this.placing].name;
       this.cancelModes();
+      if (builders.length) this.world.commandMove(builders, res.x, res.y);
+      this.showToast(builders.length
+        ? `${name} site marked — workers dispatched to build.`
+        : `${name} site marked.`);
     }
   }
 
@@ -489,29 +501,45 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   // ==========================================================
   private togglePause(force?: boolean): void {
     this.paused = force ?? !this.paused;
-    if (this.pausePanel) {
-      for (const o of this.pausePanel) o.destroy();
-      this.pausePanel = undefined;
-    }
+    this.destroyPausePanel();
+    if (this.pausedTag) { this.pausedTag.destroy(); this.pausedTag = undefined; }
     if (!this.paused) return;
     this.cancelModes();
+    this.pausedTag = this.add.text(VIEW_W / 2, 84, 'PAUSED', {
+      fontFamily: 'monospace', fontSize: '20px', color: '#ffd34d'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(30000);
+  }
+
+  private destroyPausePanel(): void {
+    if (!this.pausePanel) return;
+    for (const o of this.pausePanel) o.destroy();
+    this.pausePanel = undefined;
+  }
+
+  /** ESC opens the full pause menu (and pauses the game). */
+  private openPauseMenu(): void {
+    this.cancelModes();
+    this.paused = true;
+    if (this.pausedTag) { this.pausedTag.destroy(); this.pausedTag = undefined; }
+    this.destroyPausePanel();
     const objs: Phaser.GameObjects.GameObject[] = [];
     objs.push(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x05060a, 0.65)
       .setScrollFactor(0).setDepth(30000));
-    objs.push(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 460, 330, 0x10141f, 0.97)
+    objs.push(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, 460, 360, 0x10141f, 0.97)
       .setStrokeStyle(1, 0x3a4a63).setScrollFactor(0).setDepth(30001));
-    objs.push(this.add.text(VIEW_W / 2, VIEW_H / 2 - 120, 'PAUSED', {
+    objs.push(this.add.text(VIEW_W / 2, VIEW_H / 2 - 140, 'PAUSED', {
       fontFamily: 'monospace', fontSize: '26px', color: '#ffd34d'
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30002));
     const actions: Array<[string, () => void]> = [
       ['Resume', () => this.togglePause(false)],
       ['Save Game', () => { this.saveGame(); this.showToast('Progress saved.'); }],
+      ['Load Game', () => this.loadSaved()],
       ['Restart Skirmish', () => this.scene.restart()],
       ['Quit to Menu', () => this.scene.start('Menu')]
     ];
     actions.forEach(([label, cb], i) => {
-      const y = VIEW_H / 2 - 60 + i * 52;
-      const rect = this.add.rectangle(VIEW_W / 2, y, 260, 42, 0x1c2433)
+      const y = VIEW_H / 2 - 80 + i * 46;
+      const rect = this.add.rectangle(VIEW_W / 2, y, 260, 40, 0x1c2433)
         .setStrokeStyle(1, 0x3a4a63).setScrollFactor(0).setDepth(30002).setInteractive();
       const txt = this.add.text(VIEW_W / 2, y, label, {
         fontFamily: 'monospace', fontSize: '14px', color: '#cfe3ff'
@@ -522,6 +550,17 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       objs.push(rect, txt);
     });
     this.pausePanel = objs;
+  }
+
+  /** Load Game: rebuild the skirmish from the stored save. */
+  private loadSaved(): void {
+    const raw = localStorage.getItem(SAVE_KEY);
+    if (!raw) { this.showToast('No saved game found.'); return; }
+    try {
+      this.scene.restart({ save: JSON.parse(raw) as SaveGame });
+    } catch {
+      this.showToast('Save file is corrupted.');
+    }
   }
 
   private saveGame(): void {
@@ -1013,7 +1052,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       'LEFT-DRAG  select units      LEFT-CLICK  select one',
       'RIGHT-CLICK  move / attack / harvest gold (with a Worker selected)',
       'WASD / arrows / edges / middle-drag  scroll camera',
-      'Minimap click  jump camera      ESC  cancel      H  close this panel',
+      'Minimap click/drag  jump camera      H  close this panel',
+      'P / SPACE  quick pause      ESC  pause menu / cancel modes',
       '',
       'BUILD:  select a Worker, then use the command card.',
       '        Workers must stand at the site to raise it.',

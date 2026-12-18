@@ -100,8 +100,8 @@ export class MenuScene extends Phaser.Scene {
       'RIGHT-CLICK move / attack / harvest',
       'WASD / arrows / edges / mid-drag   pan',
       'MINIMAP click or drag   jump camera',
-      'P / SPACE   pause',
-      'ESC   cancel · H   field manual'
+      'P / SPACE   quick pause',
+      'ESC   pause menu / cancel · H  manual'
     ];
     this.add.text(690, cardY + 42, controls.join('\n'), {
       fontFamily: FONT, fontSize: '13px', color: '#cfe3ff', lineSpacing: 10
