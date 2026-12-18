@@ -649,10 +649,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     for (let y = 0; y < MAP_H; y++) {
       for (let x = 0; x < MAP_W; x++) {
         if (!fog.isExplored(x, y)) {
-          ctx.fillStyle = '#05060a';
+          ctx.fillStyle = '#0d1024';
           ctx.fillRect(x, y, 1, 1);
         } else if (!fog.isVisible(x, y)) {
-          ctx.fillStyle = 'rgba(10,16,32,0.55)';
+          ctx.fillStyle = 'rgba(64,74,96,0.5)';
           ctx.fillRect(x, y, 1, 1);
         }
       }
@@ -991,7 +991,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const ctx = this.minimapTex.context;
     const s = MINIMAP_SIZE / MAP_W;
     const fog = this.world.fog;
-    ctx.fillStyle = '#05060a';
+    ctx.fillStyle = '#0d1024';
     ctx.fillRect(0, 0, MINIMAP_SIZE, MINIMAP_SIZE);
     for (let y = 0; y < MAP_H; y++) {
       for (let x = 0; x < MAP_W; x++) {

@@ -133,10 +133,10 @@ export const TEAM_COLORS = [0x2e6fd8, 0xd23b2f];
 export const SAVE_KEY = 'emberfall-save-v1';
 
 export const MINIMAP_COLORS: Record<Tile, string> = {
-  [Tile.Water]: '#173a6b',
-  [Tile.Grass]: '#3c7a3c',
-  [Tile.Dirt]: '#7a674a',
-  [Tile.Rock]: '#6e7480',
-  [Tile.Tree]: '#245224',
+  [Tile.Water]: '#2a5f70',
+  [Tile.Grass]: '#6f9440',
+  [Tile.Dirt]: '#8a6f47',
+  [Tile.Rock]: '#6f6b66',
+  [Tile.Tree]: '#35501f',
   [Tile.Gold]: '#d8a93c'
 };
