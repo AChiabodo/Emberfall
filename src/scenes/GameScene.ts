@@ -12,8 +12,11 @@ import {
 import {
   unitDef, buildingDef, abilityDef, upgradeDef, buildingIds,
   unitCard, buildingCard, upgradeCard, abilityCard, costLine, cellLabel, cellName,
-  unitFacts, buildingFacts, type Fact
+  unitFacts, buildingFacts, asDifficulty, asBehaviour,
+  AI_DIFFICULTIES, AI_BEHAVIOURS, DEFAULT_DIFFICULTY, DEFAULT_BEHAVIOUR,
+  type Fact, type AIDifficulty, type AIBehaviour
 } from '../data';
+import { readAIPrefs } from '../systems/aiPrefs';
 import { Tooltip, type TooltipSpec } from '../ui/tooltip';
 import { readSave, type SaveGame } from '../save';
 import { MissionRunner, type MissionHost } from '../campaign/runner';
@@ -122,6 +125,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private targetingRally = false;
   private worldSeed = 0;
   private mission?: MissionDef;
+  /** resolved AI difficulty/behaviour for this match (mission > save > prefs) */
+  private aiConfig: { difficulty: AIDifficulty; behaviour: AIBehaviour } = {
+    difficulty: DEFAULT_DIFFICULTY, behaviour: DEFAULT_BEHAVIOUR
+  };
   private runner?: MissionRunner;
   private missionOver = false;
   private objBg?: Phaser.GameObjects.NineSlice;
@@ -196,6 +203,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.selFactV = [];
     this.selPips = [];
     this.selQueuePips = [];
+    this.aiConfig = { difficulty: DEFAULT_DIFFICULTY, behaviour: DEFAULT_BEHAVIOUR };
 
     this.mission = missionById(data?.mission ?? data?.save?.mission ?? '') ?? undefined;
     this.worldSeed = data?.save ? data.save.seed
@@ -206,7 +214,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       this.mission ? (this.mission.rules.playerFaction ?? this.mission.faction) : 'ash',
       this.mission ? this.mission.rules.ai.faction : 'coven'
     );
-    this.ai = new AIController(this.world);
+    // mission override wins, then a saved game, then the player's prefs
+    const prefs = readAIPrefs();
+    this.aiConfig = {
+      difficulty: asDifficulty(this.mission?.rules.ai.difficulty ?? data?.save?.ai?.difficulty ?? prefs.difficulty),
+      behaviour: asBehaviour(this.mission?.rules.ai.behaviour ?? data?.save?.ai?.behaviour ?? prefs.behaviour)
+    };
+    this.ai = new AIController(this.world, Team.Enemy, this.aiConfig);
     // the difficulty's income edge is applied to the commander's team only
     this.world.setIncomeMul(this.ai.team, this.ai.difficulty.incomeMul);
 
@@ -661,6 +675,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     objs.push(this.add.text(VIEW_W / 2, VIEW_H / 2 - 140, 'PAUSED', {
       fontFamily: DISPLAY_FONT, fontSize: '26px', fontStyle: 'bold', color: UI_COLOR.gold
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30002));
+    objs.push(this.add.text(VIEW_W / 2, VIEW_H / 2 - 104,
+      `AI: ${AI_DIFFICULTIES[this.aiConfig.difficulty].name} · ${AI_BEHAVIOURS[this.aiConfig.behaviour].name}`, {
+      fontFamily: BODY_FONT, fontSize: '13px', color: UI_COLOR.moon
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(30002));
     const actions: Array<[string, () => void]> = [
       ['Resume', () => this.togglePause(false)],
       ['Save Game', () => { this.saveGame(); this.showToast('Progress saved.'); }],
@@ -695,6 +713,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const save: SaveGame = {
       v: 2,
       mission: this.mission?.id,
+      ai: { difficulty: this.aiConfig.difficulty, behaviour: this.aiConfig.behaviour },
       seed: this.worldSeed,
       time: w.time,
       day: w.dayNight.t,

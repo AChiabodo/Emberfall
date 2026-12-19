@@ -51,6 +51,8 @@ export const TEAM_COLORS = [0x2e6fd8, 0xd23b2f];
 // discarded with a toast rather than half-applied.
 export const SAVE_KEY = 'emberfall-save-v2';
 export const CAMPAIGN_KEY = 'emberfall-campaign-v1';
+/** persisted AI difficulty/behaviour choice (menu selectors) */
+export const AI_PREFS_KEY = 'emberfall-ai-prefs';
 
 export const MINIMAP_COLORS: Record<Tile, string> = {
   [Tile.Water]: '#2a5f70',

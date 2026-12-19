@@ -1,6 +1,8 @@
 import * as Phaser from 'phaser';
 import { VIEW_W, VIEW_H } from '../config';
 import { readSave } from '../save';
+import { readAIPrefs, cycleDifficulty, cycleBehaviour } from '../systems/aiPrefs';
+import { AI_DIFFICULTIES, AI_BEHAVIOURS } from '../data';
 import { sfx } from '../utils/audio';
 import { DISPLAY_FONT, BODY_FONT, framePanel, woodButton } from '../art/ui';
 import { PAL, UI_COLOR, css } from '../art/palette';
@@ -21,6 +23,28 @@ export class MenuScene extends Phaser.Scene {
 
     let hasSave = false;
     try { hasSave = readSave() !== null; } catch { /* no storage */ }
+
+    // --- AI selectors: difficulty + style cycling chips, top-right ---
+    let dId = readAIPrefs().difficulty;
+    let bId = readAIPrefs().behaviour;
+    const dTxt = this.add.text(VIEW_W - 270, 28, `DIFFICULTY: ${AI_DIFFICULTIES[dId].name}`, {
+      fontFamily: BODY_FONT, fontSize: '12px', fontStyle: 'bold', color: UI_COLOR.gold
+    }).setOrigin(0.5).setDepth(20002);
+    const dB = woodButton(this, VIEW_W - 270, 28, 150, 30, 20001);
+    dB.on('pointerdown', () => {
+      sfx.resume(); sfx.click();
+      dId = cycleDifficulty();
+      dTxt.setText(`DIFFICULTY: ${AI_DIFFICULTIES[dId].name}`);
+    });
+    const bTxt = this.add.text(VIEW_W - 100, 28, `STYLE: ${AI_BEHAVIOURS[bId].name}`, {
+      fontFamily: BODY_FONT, fontSize: '12px', fontStyle: 'bold', color: UI_COLOR.moon
+    }).setOrigin(0.5).setDepth(20002);
+    const bB = woodButton(this, VIEW_W - 100, 28, 150, 30, 20001);
+    bB.on('pointerdown', () => {
+      sfx.resume(); sfx.click();
+      bId = cycleBehaviour();
+      bTxt.setText(`STYLE: ${AI_BEHAVIOURS[bId].name}`);
+    });
 
     // vertical layout shifts down when a Continue button is present;
     // cards and strip keep a 12px gap in both states

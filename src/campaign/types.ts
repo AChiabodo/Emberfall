@@ -5,6 +5,7 @@
 // and listing it in the campaign index, never touching the
 // engine (GameScene / World / runner stay generic).
 // ============================================================
+import type { AIDifficulty, AIBehaviour } from '../data';
 
 export type ObjectiveKind =
   | 'select' | 'harvest' | 'build' | 'train' | 'research'
@@ -64,7 +65,7 @@ export interface MissionDef {
     dayT?: number;
     allowedBuildings?: string[] | null;
     allowedUnits?: string[] | null;
-    ai: { faction: string; passiveUntil?: number };
+    ai: { faction: string; passiveUntil?: number; difficulty?: AIDifficulty; behaviour?: AIBehaviour };
     playerFaction?: string;
     enemyFaction?: string;
   };
