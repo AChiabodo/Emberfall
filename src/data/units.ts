@@ -63,7 +63,7 @@ export const UNITS: Record<string, UnitDef> = {
   },
   catapult: {
     id: 'catapult', name: 'Catapult', faction: 'ash',
-    blurb: 'Siege engine. Hurls bolts that crack walls and towers.',
+    blurb: 'Siege engine. Hurls a bound stone that cracks walls and towers.',
     role: 'Siege', notes: 'Cracks buildings from range; defenceless until an escort arrives.',
     cost: { gold: 220, moon: 0 }, trainTime: 16, producedAt: ['range'],
     stats: stats(160, 44, 5, 34, 200, 2.6),
