@@ -381,17 +381,16 @@ export class World {
   }
 
   /**
-   * Most-wounded ally of the caster's team within range: lowest hp fraction,
-   * ties broken by distance. Allies are always visible, so no fog gate.
+   * Most-wounded unit of the caster's own team within range: lowest hp
+   * fraction, ties broken by distance. Heal scope is own-team only (mend
+   * never crosses an alliance), matching the mend-heal effect body.
    */
   woundedAllyInRange(caster: Unit, range: number): Unit | null {
     let best: Unit | null = null;
     let bestFrac = 1;
     let bestDist = Infinity;
-    for (const u of this.units) {
-      if (u === caster || !u.alive) continue;
-      if (u.team !== caster.team && !this.isAllied(caster.team, u.team)) continue;
-      if (u.hp >= u.maxHp) continue;
+    for (const u of this.unitsOf(caster.team)) {
+      if (u === caster || !u.alive || u.hp >= u.maxHp) continue;
       const d = Phaser.Math.Distance.Between(caster.x, caster.y, u.x, u.y);
       if (d > range) continue;
       const frac = u.hp / u.maxHp;
@@ -673,10 +672,9 @@ export class World {
     let target: Unit | null = null;
     if (def.mode === 'unit') {
       let bd = def.radius ?? 0;
-      for (const a of this.units) {
+      // unit-mode targets are the caster's own team, matching the heal scope
+      for (const a of this.unitsOf(u.team)) {
         if (!a.alive) continue;
-        // unit-mode heals reach allies across an alliance, not just the caster's team
-        if (a.team !== u.team && !this.isAllied(u.team, a.team)) continue;
         const d = Phaser.Math.Distance.Between(wx, wy, a.x, a.y);
         if (d <= bd) { bd = d; target = a; }
       }
