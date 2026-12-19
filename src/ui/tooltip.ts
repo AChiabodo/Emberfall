@@ -5,6 +5,7 @@
 // do not propagate them for hit-testing or draw order.
 // ============================================================
 import * as Phaser from 'phaser';
+import { VIEW_W, VIEW_H } from '../config';
 import { UI_COLOR } from '../art/palette';
 import { DISPLAY_FONT, BODY_FONT } from '../art/ui';
 
@@ -20,6 +21,7 @@ export interface TooltipSpec {
 const WIDTH = 268;
 const PAD = 12;
 const VALUE_X = 112;
+const MARGIN = 8;
 
 export class Tooltip {
   private objs: Phaser.GameObjects.GameObject[] = [];
@@ -29,25 +31,32 @@ export class Tooltip {
 
   constructor(private scene: Phaser.Scene) {}
 
-  /** float the panel above the hovered rect's top-centre */
+  /**
+   * Float the panel beside the anchor: above when there is room, below
+   * otherwise, then clamped inside the view so it never leaves the screen.
+   * Row heights are measured, so wrapped text always stays in the frame.
+   */
   show(spec: TooltipSpec, anchor: { x: number; y: number }): void {
     this.hide();
     const objs: Phaser.GameObjects.GameObject[] = [];
     const line = (text: string, font: string, size: number, color: string,
-      x = PAD): Phaser.GameObjects.Text => {
+      x = PAD, wrap = WIDTH - PAD * 2): Phaser.GameObjects.Text => {
       const t = this.scene.add.text(x, 0, text, {
-        fontFamily: font, fontSize: `${size}px`, color, wordWrap: { width: WIDTH - PAD * 2 }
+        fontFamily: font, fontSize: `${size}px`, color, wordWrap: { width: wrap }
       }).setScrollFactor(0).setDepth(20011);
       objs.push(t);
       return t;
     };
 
+    // measure-then-stack: each row advances y by its real wrapped height
     let y = 0;
-    line(spec.title, DISPLAY_FONT, 15, UI_COLOR.gold).y = y;
-    y += 24;
+    const titleT = line(spec.title, DISPLAY_FONT, 15, UI_COLOR.gold);
+    titleT.y = y;
+    y += titleT.height + 6;
     if (spec.subtitle) {
-      line(spec.subtitle, BODY_FONT, 11, UI_COLOR.dim).y = y;
-      y += 16;
+      const s = line(spec.subtitle, BODY_FONT, 11, UI_COLOR.dim);
+      s.y = y;
+      y += s.height + 4;
     }
     if (spec.body) {
       const b = line(spec.body, BODY_FONT, 12, UI_COLOR.text);
@@ -55,22 +64,30 @@ export class Tooltip {
       y += b.height + 6;
     }
     for (const [label, value] of spec.facts ?? []) {
-      line(`${label}`, BODY_FONT, 12, UI_COLOR.dim).y = y;
-      line(value, BODY_FONT, 12, UI_COLOR.text, VALUE_X).y = y;
-      y += 16;
+      const l = line(label, BODY_FONT, 12, UI_COLOR.dim, PAD, VALUE_X - PAD - 4);
+      const v = line(value, BODY_FONT, 12, UI_COLOR.text, VALUE_X, WIDTH - VALUE_X - PAD);
+      l.y = y;
+      v.y = y;
+      y += Math.max(l.height, v.height) + 4;
     }
     if (spec.footer) {
-      line(spec.footer, BODY_FONT, 12, UI_COLOR.gold).y = y;
-      y += 16;
+      const f = line(spec.footer, BODY_FONT, 12, UI_COLOR.gold);
+      f.y = y;
+      y += f.height + 4;
     }
     if (spec.warning) {
-      line(spec.warning, BODY_FONT, 12, UI_COLOR.warn).y = y;
-      y += 16;
+      const w = line(spec.warning, BODY_FONT, 12, UI_COLOR.warn);
+      w.y = y;
+      y += w.height + 4;
     }
 
     const height = y + PAD;
-    const x0 = Math.min(Math.max(anchor.x - WIDTH / 2, 8), 1272 - WIDTH);
-    const y0 = Math.min(anchor.y - 8, 552) - height;
+    const preferAbove = anchor.y - 8 - height;
+    const y0 = Phaser.Math.Clamp(
+      preferAbove >= MARGIN ? preferAbove : anchor.y + 8,
+      MARGIN, VIEW_H - height - MARGIN);
+    const x0 = Phaser.Math.Clamp(
+      anchor.x - WIDTH / 2, MARGIN, VIEW_W - WIDTH - MARGIN);
     objs.unshift(this.scene.add.nineslice(x0 + WIDTH / 2, y0 + height / 2,
       'ui_tooltip', undefined, WIDTH, height, 10, 10, 10, 10)
       .setScrollFactor(0).setDepth(20010));

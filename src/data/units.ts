@@ -63,7 +63,7 @@ export const UNITS: Record<string, UnitDef> = {
   },
   catapult: {
     id: 'catapult', name: 'Catapult', faction: 'ash',
-    blurb: 'Siege engine. Hurls bolts that crack walls and towers.',
+    blurb: 'Siege engine. Hurls a bound stone that cracks walls and towers.',
     role: 'Siege', notes: 'Cracks buildings from range; defenceless until an escort arrives.',
     cost: { gold: 220, moon: 0 }, trainTime: 16, producedAt: ['range'],
     stats: stats(160, 44, 5, 34, 200, 2.6),
@@ -87,7 +87,7 @@ export const UNITS: Record<string, UnitDef> = {
     tags: ['melee', 'night'], abilities: [], nightVision: true, nightOnly: true
   },
   moonsinger: {
-    id: 'moonsinger', name: 'Moonsinger', faction: 'coven',
+    id: 'moonsinger', name: 'Moonsinger', cardLabel: 'Singer', faction: 'coven',
     blurb: 'Casts arrows of frozen moonlight from beyond the line.',
     role: 'Ranged', notes: 'Out-ranges guards but folds to fast melee in the same dark.',
     cost: { gold: 140, moon: 20 }, trainTime: 10, producedAt: ['moonshrine'],
@@ -103,7 +103,7 @@ export const UNITS: Record<string, UnitDef> = {
     tags: ['melee', 'heavy'], abilities: []
   },
   moonmender: {
-    id: 'moonmender', name: 'Moonmender', faction: 'coven',
+    id: 'moonmender', name: 'Moonmender', cardLabel: 'Mender', faction: 'coven',
     blurb: 'Weaves moonlight into flesh. Mends the raiding party at night.',
     role: 'Support caster', notes: 'Keeps night raids alive; burn it down before the heal lands.',
     cost: { gold: 130, moon: 25 }, trainTime: 10, producedAt: ['moonshrine'],

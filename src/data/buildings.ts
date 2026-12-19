@@ -34,7 +34,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     raisedBy: ['worker'], artSize: [32, 32]
   },
   tower: {
-    id: 'tower', name: 'Watchtower', faction: 'ash',
+    id: 'tower', name: 'Watchtower', cardLabel: 'Tower', faction: 'ash',
     blurb: 'Auto-attacking watchtower. Upgrades into a ballista tower.',
     role: 'Defence', notes: 'Shoots on its own; place near workers to blunt night raids.',
     cost: { gold: 220, moon: 0 }, size: 1, hp: 420, sight: 7,
@@ -44,7 +44,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     artSize: [16, 22]
   },
   ballistatower: {
-    id: 'ballistatower', name: 'Ballista Tower', faction: 'ash',
+    id: 'ballistatower', name: 'Ballista Tower', cardLabel: 'Ballista', faction: 'ash',
     blurb: 'Tier-up watchtower: heavier bolts, longer reach.',
     role: 'Defence', notes: 'Upgraded in place; the same tower, harder and farther.',
     cost: { gold: 0, moon: 0 }, size: 1, hp: 520, sight: 8,
@@ -63,7 +63,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     raisedBy: ['worker'], artSize: [32, 32]
   },
   sanctum: {
-    id: 'sanctum', name: 'Ember Sanctum', faction: 'ash',
+    id: 'sanctum', name: 'Ember Sanctum', cardLabel: 'Sanctum', faction: 'ash',
     blurb: 'Hall of ember-priests: trains Priests and Embercallers.',
     role: 'Caster hall', notes: 'Casters fold to fast raiders — keep a line in front of them.',
     cost: { gold: 260, moon: 0 }, size: 2, hp: 550, sight: 5,

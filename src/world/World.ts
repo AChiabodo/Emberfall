@@ -347,17 +347,40 @@ export class World {
     return best;
   }
 
-  /** Enemy entities under the cursor (for right-click attack orders). */
+  /**
+   * Most-wounded ally of the caster's team within range: lowest hp fraction,
+   * ties broken by distance. Allies are always visible, so no fog gate.
+   */
+  woundedAllyInRange(caster: Unit, range: number): Unit | null {
+    let best: Unit | null = null;
+    let bestFrac = 1;
+    let bestDist = Infinity;
+    for (const u of this.unitsOf(caster.team)) {
+      if (u === caster || !u.alive || u.hp >= u.maxHp) continue;
+      const d = Phaser.Math.Distance.Between(caster.x, caster.y, u.x, u.y);
+      if (d > range) continue;
+      const frac = u.hp / u.maxHp;
+      if (frac < bestFrac - 1e-9 || (Math.abs(frac - bestFrac) <= 1e-9 && d < bestDist)) {
+        best = u;
+        bestFrac = frac;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
+  /** Enemy entities under the cursor (for right-click attack orders).
+   *  Fog-gated like acquireTarget: no orders into unexplored or hidden fog. */
   visibleEnemiesAt(wx: number, wy: number): Entity[] {
     const list: Entity[] = [];
     for (const u of this.units) {
-      if (u.alive && u.team === Team.Enemy &&
+      if (u.alive && u.team === Team.Enemy && this.fog.isVisiblePixel(u.x, u.y) &&
         Phaser.Math.Distance.Between(wx, wy, u.x, u.y) < 26) {
         list.push(u);
       }
     }
     for (const b of this.buildings) {
-      if (b.alive && b.team === Team.Enemy &&
+      if (b.alive && b.team === Team.Enemy && this.fog.isExplored(b.tileX, b.tileY) &&
         wx >= b.tx * TILE && wx < (b.tx + b.def.size) * TILE &&
         wy >= b.ty * TILE && wy < (b.ty + b.def.size) * TILE) {
         list.push(b);
@@ -594,16 +617,40 @@ export class World {
     this.projectiles.push(new Projectile(this, x, y, target, damage, team, source));
   }
 
-  /** Fire a unit's ability at a world point (point mode) or on self. */
-  castAbility(u: Unit, abilityId: string, wx: number, wy: number): boolean {
-    if (!u.alive) return false;
+  /**
+   * Fire a unit's ability at a world point (point mode) or on self.
+   * Validates alive, ownership, cooldown and cast range before anything is
+   * consumed; same convention as queueUnit/startResearch: an error string on
+   * rejection (cooldown is not consumed), null on success.
+   */
+  castAbility(u: Unit, abilityId: string, wx: number, wy: number): string | null {
+    if (!u.alive) return 'The caster has fallen';
     const def = abilityDef(abilityId);
-    if ((u.abilityCooldowns[abilityId] ?? 0) > 0) return false;
-    u.abilityCooldowns[abilityId] = def.cooldown;
+    // ownership comes from the registry list, never from a unit-id special case
+    if (!u.def.abilities.includes(abilityId)) return `${u.def.name} cannot cast ${def.name}`;
+    if ((u.abilityCooldowns[abilityId] ?? 0) > 0) return `${def.name} is still recharging`;
+    if (def.mode !== 'self' &&
+      Phaser.Math.Distance.Between(u.x, u.y, wx, wy) > (def.castRange ?? 0)) {
+      return `${def.name} is out of range`;
+    }
+    let target: Unit | null = null;
+    if (def.mode === 'unit') {
+      let bd = def.radius ?? 0;
+      for (const a of this.unitsOf(u.team)) {
+        if (!a.alive) continue;
+        const d = Phaser.Math.Distance.Between(wx, wy, a.x, a.y);
+        if (d <= bd) { bd = d; target = a; }
+      }
+      if (!target) return `${def.name} needs a valid target`;
+      if (def.effect === 'mend-heal' && target.hp >= target.maxHp) {
+        return `${def.name} needs a wounded ally`;
+      }
+    }
     const effect = ABILITY_EFFECTS[def.effect];
-    if (!effect) return false;
-    effect(this, u, wx, wy);
-    return true;
+    if (!effect) return `${def.name} has no effect registered`;
+    u.abilityCooldowns[abilityId] = def.cooldown;
+    effect(this, u, wx, wy, def);
+    return null;
   }
 
   onEntityDeath(e: Entity, by: Entity | null): void {

@@ -249,19 +249,40 @@ function drawEmbercaller(px: Px, team: number): void {
 function drawCatapult(px: Px, team: number): void {
   const t = teamRamp(team);
   px.contact(8, 14, 6, 2);
-  // wheeled A-frame with a throwing arm and a bound bolt
-  px.rect(3, 11, 10, 2, PAL.timber.base);
-  px.rect(3, 11, 10, 1, PAL.timber.light);
-  px.ellipse(4, 13, 2, 2, PAL.timber.deep);
-  px.ellipse(11, 13, 2, 2, PAL.timber.deep);
-  px.px(4, 13, PAL.timber.shadow);
-  px.px(11, 13, PAL.timber.shadow);
-  px.line(5, 11, 8, 5, PAL.timber.base);
-  px.line(11, 11, 8, 5, PAL.timber.base);
-  px.line(8, 5, 13, 2, PAL.timber.light);
-  px.px(13, 1, PAL.steel.light);
-  px.rect(7, 9, 2, 2, t.base);
+  // wheels: light rims so they read against grass, deep hubs
+  px.ellipse(4, 12, 2.5, 2.5, PAL.timber.light);
+  px.ellipse(11, 12, 2.5, 2.5, PAL.timber.light);
+  px.ellipse(4, 12, 1.1, 1.1, PAL.timber.deep);
+  px.ellipse(11, 12, 1.1, 1.1, PAL.timber.deep);
+  // chassis: lit top plank over the base beam and a dark underside
+  px.rect(2, 8, 12, 2, PAL.timber.base);
+  px.rect(2, 8, 12, 1, PAL.timber.light);
+  px.rect(2, 10, 12, 1, PAL.timber.deep);
+  // iron banding binding the beam to the axles
+  px.px(5, 9, PAL.steel.shadow);
+  px.px(5, 10, PAL.steel.shadow);
+  px.px(10, 9, PAL.steel.shadow);
+  px.px(10, 10, PAL.steel.shadow);
+  // team block on the chassis side + pennant on the upright
+  px.rect(7, 9, 3, 1, t.base);
   px.px(7, 9, t.light);
+  px.px(8, 9, t.light);
+  // rear winch upright (A-frame) carrying the arm pivot
+  px.line(3, 8, 4, 4, PAL.timber.base);
+  px.line(6, 8, 4, 4, PAL.timber.base);
+  px.px(4, 4, PAL.timber.light);
+  px.px(3, 3, t.base);
+  px.px(2, 3, t.base);
+  px.px(3, 2, t.light);
+  // throwing arm raised toward the front, rope back to the frame
+  px.line(4, 5, 11, 2, PAL.timber.base);
+  px.px(5, 4, PAL.timber.light);
+  px.px(6, 4, PAL.timber.light);
+  px.line(8, 3, 7, 7, PAL.bone);
+  // sling cup at the arm tip holding a bound stone
+  px.rect(10, 2, 3, 1, PAL.steel.shadow);
+  px.px(11, 1, PAL.steel.light);
+  px.px(12, 1, PAL.bone);
   px.outline();
 }
 

@@ -6,6 +6,10 @@
 // ============================================================
 import { TILE } from '../config';
 import type { UnitStats } from './stats';
+import { ABILITIES } from './abilities';
+import { UNITS } from './units';
+import { BUILDINGS } from './buildings';
+import { UPGRADES } from './upgrades';
 import type { AbilityDef, BuildingDef, Cost, Effect, UnitDef, UpgradeDef } from './types';
 
 export interface Fact {
@@ -19,6 +23,29 @@ export interface Card {
   body?: string;
   facts: Fact[];
   footer?: string;
+}
+
+/** command-cell label: the short label when set, else the full name */
+export function cellLabel(def: { name: string; cardLabel?: string }): string {
+  return def.cardLabel ?? def.name;
+}
+
+/** display name for any content id (falls back to the id for unknowns) */
+export function contentName(id: string): string {
+  if (id in UNITS) return UNITS[id].name;
+  if (id in BUILDINGS) return BUILDINGS[id].name;
+  if (id in UPGRADES) return UPGRADES[id].name;
+  if (id in ABILITIES) return ABILITIES[id].name;
+  return id;
+}
+
+/** command-cell-width display name: the short label when set */
+export function cellName(id: string): string {
+  if (id in UNITS) return cellLabel(UNITS[id]);
+  if (id in BUILDINGS) return cellLabel(BUILDINGS[id]);
+  if (id in UPGRADES) return cellLabel(UPGRADES[id]);
+  if (id in ABILITIES) return ABILITIES[id].name;
+  return id;
 }
 
 /** `130g`, `90g+25m`, `free` */
@@ -86,17 +113,26 @@ const FACTION_LABEL: Record<string, string> = {
 function targetLabel(e: Effect): string {
   const t = e.target;
   if (t.all) return 'all units';
-  if (t.unitIds) return t.unitIds.join(', ');
+  if (t.unitIds) return t.unitIds.map(contentName).join(', ');
   if (t.factions) return `${t.factions.map(f => FACTION_LABEL[f] ?? f).join(' + ')} units`;
   if (t.tags) return `all ${t.tags.join('/')} units`;
   return 'all units';
 }
 
+/** stats whose additive value is a fraction of a percent, not a flat number */
+const PERCENT_STATS = new Set(['nightDamage', 'nightSpeed', 'moonIncome']);
+
 function effectLine(e: Effect): string {
-  const value = e.op === 'add'
-    ? `+${e.value}`
-    : `${Math.round((e.value - 1) * 100)}%`;
-  return `${value} ${STAT_LABEL[e.stat] ?? e.stat} — ${targetLabel(e)}`;
+  let value: string;
+  if (PERCENT_STATS.has(e.stat)) {
+    value = e.op === 'add'
+      ? `${e.value > 0 ? '+' : ''}${Math.round(e.value * 100)}%`
+      : `${Math.round((e.value - 1) * 100)}%`;
+  } else {
+    value = e.op === 'add' ? `+${e.value}` : `${Math.round((e.value - 1) * 100)}%`;
+  }
+  const target = e.stat === 'moonIncome' ? 'your Keeps' : targetLabel(e);
+  return `${value} ${STAT_LABEL[e.stat] ?? e.stat} — ${target}`;
 }
 
 /** one line per effect so panel/tooltip text mirrors balance exactly */
@@ -104,21 +140,34 @@ export function upgradeEffectLines(def: UpgradeDef): string[] {
   return def.effects.map(effectLine);
 }
 
+/** one tooltip fact summarising what an ability does, from the def */
+function abilityFact(id: string): Fact {
+  const def = ABILITIES[id];
+  const bits: string[] = [];
+  if (def.damage) bits.push(`${def.damage} dmg`);
+  if (def.heal) bits.push(`Heal ${def.heal}`);
+  if (def.mode === 'point' && def.radius) bits.push(`radius ${tiles(def.radius)}`);
+  if (def.mode === 'self' && def.duration) bits.push(`${def.duration}s`);
+  bits.push(`${def.cooldown}s`);
+  if (def.auto) bits.push('autocast');
+  return { label: def.name, value: bits.join(' · ') };
+}
+
 export function unitCard(def: UnitDef): Card {
   return {
     title: def.name,
     subtitle: `${def.role} · ${costLine(def.cost)} · ${def.trainTime}s`,
     body: `${def.blurb} ${def.notes}`,
-    facts: unitFacts(def),
-    footer: `Trains at ${def.producedAt.join(', ')}`
+    facts: [...unitFacts(def), ...def.abilities.map(abilityFact)],
+    footer: `Trains at ${def.producedAt.map(contentName).join(', ')}`
   };
 }
 
 export function buildingCard(def: BuildingDef): Card {
   const parts: string[] = [];
-  if (def.trains.length) parts.push(`Trains: ${def.trains.join(', ')}`);
-  if (def.researches.length) parts.push(`Researches: ${def.researches.join(', ')}`);
-  if (def.upgradesTo) parts.push(`Upgrades to ${def.upgradesTo.to}`);
+  if (def.trains.length) parts.push(`Trains: ${def.trains.map(contentName).join(', ')}`);
+  if (def.researches.length) parts.push(`Researches: ${def.researches.map(contentName).join(', ')}`);
+  if (def.upgradesTo) parts.push(`Upgrades to ${contentName(def.upgradesTo.to)}`);
   return {
     title: def.name,
     subtitle: `${def.role} · ${costLine(def.cost)}`,
@@ -139,15 +188,16 @@ export function upgradeCard(def: UpgradeDef): Card {
         ? { label: line, value: '' }
         : { label: line.slice(0, cut), value: line.slice(cut + 3) };
     }),
-    footer: `Researched at ${def.researchedAt.join(', ')}`
+    footer: `Researched at ${def.researchedAt.map(contentName).join(', ')}`
   };
 }
 
 export function abilityCard(def: AbilityDef): Card {
   const facts: Fact[] = [{ label: 'Cooldown', value: `${def.cooldown}s` }];
-  if (def.mode === 'point' && def.range !== undefined) {
-    facts.push({ label: 'Range', value: tiles(def.range) });
-  }
-  facts.push({ label: 'Mode', value: def.mode });
+  if (def.mode !== 'self') facts.push({ label: 'Cast range', value: tiles(def.castRange ?? 0) });
+  if (def.mode === 'point') facts.push({ label: 'Radius', value: tiles(def.radius ?? 0) });
+  if (def.mode === 'unit' && def.heal) facts.push({ label: 'Heal', value: `${def.heal}` });
+  if (def.mode === 'self') facts.push({ label: 'Duration', value: `${def.duration}s` });
+  if (def.auto) facts.push({ label: 'Autocast', value: 'wounded allies' });
   return { title: def.name, body: def.blurb, facts };
 }
