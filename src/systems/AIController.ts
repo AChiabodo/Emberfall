@@ -102,7 +102,8 @@ export class AIController {
       if (host && w.startResearch(host, upId) === null) break;
     }
 
-    if (t < ai.passiveUntil) return; // scripted missions: hold the line first
+    // scripted missions can extend the hold via world.aiPassiveUntil
+    if (t < Math.max(ai.passiveUntil, this.world.aiPassiveUntil)) return;
 
     // Army production: queue whatever the profile's mix prefers, from any
     // completed building that trains it

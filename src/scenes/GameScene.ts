@@ -13,6 +13,10 @@ import {
   unitDef, buildingDef, abilityDef, upgradeDef, buildingIds
 } from '../data';
 import { readSave, type SaveGame } from '../save';
+import { MissionRunner, type MissionHost } from '../campaign/runner';
+import { missionById, nextMissionId } from '../campaign';
+import { markComplete } from '../campaign/state';
+import type { MissionDef } from '../campaign/types';
 import { sfx } from '../utils/audio';
 import { DISPLAY_FONT, BODY_FONT, woodBar, framePanel, woodButton } from '../art/ui';
 import { PAL } from '../art/palette';
@@ -76,13 +80,19 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private pausedTag?: Phaser.GameObjects.Text;
   private targetingRally = false;
   private worldSeed = 0;
+  private mission?: MissionDef;
+  private runner?: MissionRunner;
+  private missionOver = false;
+  private objBg?: Phaser.GameObjects.Rectangle;
+  private objText?: Phaser.GameObjects.Text;
+  private objSig = '';
 
   constructor() { super('Game'); }
 
   // ==========================================================
   // Lifecycle
   // ==========================================================
-  create(data?: { save?: SaveGame }): void {
+  create(data?: { save?: SaveGame; mission?: string }): void {
     // scene.restart() reuses this instance, so field initializers do not
     // re-run — clear all per-game runtime state or the second match inherits
     // stale selection, a frozen AI (gameOverShown) and broken overlays
@@ -106,16 +116,31 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.pausePanel = undefined;
     this.pausedTag = undefined;
     this.targetingRally = false;
+    this.runner?.dispose();
+    this.runner = undefined;
+    this.missionOver = false;
+    this.objBg?.destroy();
+    this.objBg = undefined;
+    this.objText?.destroy();
+    this.objText = undefined;
+    this.objSig = '';
 
-    this.worldSeed = data?.save ? data.save.seed : (Math.random() * 1e9) | 0;
-    this.world = new World(this, this, this.worldSeed, !!data?.save);
+    this.mission = missionById(data?.mission ?? data?.save?.mission ?? '') ?? undefined;
+    this.worldSeed = data?.save ? data.save.seed
+      : (this.mission ? this.mission.map.seed : (Math.random() * 1e9) | 0);
+    this.world = new World(
+      this, this, this.worldSeed, !!data?.save || !!this.mission,
+      this.mission ? (this.mission.rules.playerFaction ?? this.mission.faction) : 'ash',
+      this.mission ? this.mission.rules.ai.faction : 'coven'
+    );
     this.ai = new AIController(this.world);
 
     this.cam = this.cameras.main;
     this.cam.setBounds(0, 0, WORLD_W, WORLD_H);
+    if (this.mission) this.setupMission(this.mission, !!data?.save);
+    if (data?.save) this.applySave(data.save);
     const keep = this.world.playerKeep;
     if (keep && !data?.save) this.cam.centerOn(keep.x, keep.y);
-    if (data?.save) this.applySave(data.save);
 
     // soft fog: low-res canvas upscaled with linear filtering => smooth edges
     if (this.textures.exists('fog')) this.textures.remove('fog');
@@ -130,6 +155,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       .setScrollFactor(0).setDepth(19999).setAlpha(0);
 
     this.buildHUD();
+    if (this.mission) {
+      this.buildObjectivePanel();
+      this.runner = new MissionRunner(this.world, this.mission, this.missionHost());
+      this.runner.start();
+      this.refreshObjectivePanel();
+      this.showBriefing(this.mission);
+    }
 
     this.keys = this.input.keyboard!.addKeys({
       up: Phaser.Input.Keyboard.KeyCodes.UP,
@@ -150,7 +182,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.input.on('pointermove', this.onPointerMove, this);
     this.input.on('pointerup', this.onPointerUp, this);
 
-    this.showToast('Gather gold by day. When night falls, moonstone flows — and so does danger.');
+    if (!this.mission) {
+      this.showToast('Gather gold by day. When night falls, moonstone flows — and so does danger.');
+    }
   }
 
   update(_time: number, delta: number): void {
@@ -165,6 +199,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.world.update(dt);
     if (!this.gameOverShown) this.ai.update(dt);
 
+    if (this.runner) {
+      this.runner.update();
+      this.refreshObjectivePanel();
+    }
     this.handleCamera(dt);
     this.cleanSelection();
     this.updateGhost();
@@ -537,9 +575,12 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       ['Resume', () => this.togglePause(false)],
       ['Save Game', () => { this.saveGame(); this.showToast('Progress saved.'); }],
       ['Load Game', () => this.loadSaved()],
-      ['Restart Skirmish', () => this.scene.restart({})],
+      [this.mission ? 'Restart Mission' : 'Restart Skirmish', () => {
+        this.scene.restart(this.mission ? { mission: this.mission.id } : {});
+      }],
       ['Quit to Menu', () => this.scene.start('Menu')]
     ];
+    if (this.mission) actions.splice(4, 0, ['Mission Select', () => this.scene.start('MissionSelect')]);
     actions.forEach(([label, cb], i) => {
       const y = VIEW_H / 2 - 80 + i * 46;
       const rect = woodButton(this, VIEW_W / 2, y, 260, 40, 30002);
@@ -563,6 +604,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const w = this.world;
     const save: SaveGame = {
       v: 2,
+      mission: this.mission?.id,
       seed: this.worldSeed,
       time: w.time,
       day: w.dayNight.t,
@@ -1200,8 +1242,161 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.helpPanel = objs;
   }
 
+  // ==========================================================
+  // Campaign mission support
+  // ==========================================================
+  /** Apply mission rules and, when not loading a save, its start state. */
+  private setupMission(def: MissionDef, withSave: boolean): void {
+    const w = this.world;
+    w.playerFaction = def.rules.playerFaction ?? def.faction;
+    w.enemyFaction = def.rules.ai.faction;
+    w.rules = { buildings: def.rules.allowedBuildings ?? null, units: def.rules.allowedUnits ?? null };
+    w.aiPassiveUntil = def.rules.ai.passiveUntil ?? 0;
+    w.dayNight.t = def.rules.dayT ?? 0;
+    if (withSave) return;
+    w.gold[0] = def.map.startGold;
+    w.gold[1] = def.map.startGold;
+    w.moon[0] = def.map.startMoon;
+    w.moon[1] = def.map.startMoon;
+    for (const b of def.map.buildings) {
+      new Building(w, b.id, b.team as Team, b.x, b.y, b.completed !== false);
+    }
+    for (const u of def.map.units) {
+      w.createUnit(u.id, u.team as Team, (u.x + 0.5) * TILE, (u.y + 0.5) * TILE);
+    }
+    w.playerKeep = w.buildings.find(b => b.alive && b.team === Team.Player && b.def.isKeep) ?? null;
+    w.enemyKeep = w.buildings.find(b => b.alive && b.team === Team.Enemy && b.def.isKeep) ?? null;
+  }
+
+  private missionHost(): MissionHost {
+    return {
+      onObjectiveDone: id => {
+        const o = this.mission?.objectives.find(x => x.id === id);
+        if (o && !o.optional) this.showToast(`Objective complete: ${o.text}`);
+        this.refreshObjectivePanel();
+      },
+      onObjectiveRevealed: () => this.refreshObjectivePanel(),
+      onNarrative: text => this.showToast(text),
+      onHint: text => this.showToast(text),
+      onComplete: () => this.showMissionOver(true, this.mission?.outro ?? 'The mission is complete.'),
+      onFail: reason => this.showMissionOver(false, reason)
+    };
+  }
+
+  /** Pre-mission briefing card; the match stays paused until BEGIN. */
+  private showBriefing(def: MissionDef): void {
+    this.paused = true;
+    const objs: Phaser.GameObjects.GameObject[] = [];
+    objs.push(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x0d0a08, 0.8)
+      .setScrollFactor(0).setDepth(30000));
+    objs.push(...framePanel(this, VIEW_W / 2, VIEW_H / 2, 640, 460, 30001));
+    objs.push(this.add.text(VIEW_W / 2, VIEW_H / 2 - 190, `MISSION ${def.index}`, {
+      fontFamily: BODY_FONT, fontSize: '14px', color: '#bfae8f'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(30002));
+    objs.push(this.add.text(VIEW_W / 2, VIEW_H / 2 - 150, def.briefing.title, {
+      fontFamily: DISPLAY_FONT, fontSize: '32px', fontStyle: 'bold', color: '#f0c25a'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(30002));
+    if (def.briefing.speaker) {
+      objs.push(this.add.text(VIEW_W / 2, VIEW_H / 2 - 112, def.briefing.speaker, {
+        fontFamily: BODY_FONT, fontSize: '13px', fontStyle: 'italic', color: '#bfae8f'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(30002));
+    }
+    objs.push(this.add.text(VIEW_W / 2, VIEW_H / 2 - 96, def.briefing.paragraphs.join('\n'), {
+      fontFamily: BODY_FONT, fontSize: '15px', color: '#e8dcc0', align: 'center',
+      wordWrap: { width: 560 }, lineSpacing: 6
+    }).setOrigin(0.5, 0).setScrollFactor(0).setDepth(30002));
+    const btn = woodButton(this, VIEW_W / 2, VIEW_H / 2 + 170, 240, 48, 30002);
+    objs.push(btn);
+    objs.push(this.add.text(VIEW_W / 2, VIEW_H / 2 + 170, 'BEGIN', {
+      fontFamily: DISPLAY_FONT, fontSize: '18px', color: '#f0e6d2'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(30003));
+    btn.on('pointerdown', () => {
+      sfx.click();
+      for (const o of objs) o.destroy();
+      this.paused = false;
+    });
+  }
+
+  /** Context-adaptive end-of-mission overlay with campaign navigation. */
+  private showMissionOver(win: boolean, body: string): void {
+    if (this.missionOver || !this.mission) return;
+    this.missionOver = true;
+    this.gameOverShown = true;
+    if (win) markComplete(this.mission.id);
+    this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x0d0a08, 0.8)
+      .setScrollFactor(0).setDepth(30000).setInteractive();
+    this.add.text(VIEW_W / 2, 220, win ? 'VICTORY' : 'DEFEAT', {
+      fontFamily: DISPLAY_FONT, fontSize: '56px', fontStyle: 'bold',
+      color: win ? '#f0c25a' : '#c4453a'
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(30001);
+    this.add.text(VIEW_W / 2, 300, body, {
+      fontFamily: BODY_FONT, fontSize: '16px', color: '#e8dcc0', align: 'center',
+      wordWrap: { width: 720 }
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(30001);
+    const nextId = win ? nextMissionId(this.mission.id) : null;
+    const labels: string[] = [];
+    const cbs: Array<() => void> = [];
+    if (nextId) { labels.push('Next Mission'); cbs.push(() => this.scene.restart({ mission: nextId })); }
+    labels.push(win ? 'Replay Mission' : 'Retry Mission');
+    cbs.push(() => this.scene.restart({ mission: this.mission!.id }));
+    labels.push('Mission Select');
+    cbs.push(() => this.scene.start('MissionSelect'));
+    const bw = 220;
+    const startX = VIEW_W / 2 - ((labels.length - 1) * (bw + 30)) / 2;
+    labels.forEach((label, i) => {
+      const x = startX + i * (bw + 30);
+      const btn = woodButton(this, x, 420, bw, 52, 30001);
+      this.add.text(x, 420, label, {
+        fontFamily: DISPLAY_FONT, fontSize: '16px', color: '#f0e6d2'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(30002);
+      btn.on('pointerdown', () => { sfx.click(); cbs[i](); });
+    });
+  }
+
+  /** Objective tracker panel, top-left under the resource bar. */
+  private buildObjectivePanel(): void {
+    const x = 16;
+    const y = HUD_TOP + 10;
+    this.objBg = this.add.rectangle(x, y, 300, 120, 0x1a1410, 0.72)
+      .setOrigin(0, 0).setScrollFactor(0).setDepth(20004).setStrokeStyle(2, 0x6b4a2b);
+    this.objText = this.add.text(x + 10, y + 8, '', {
+      fontFamily: BODY_FONT, fontSize: '13px', color: '#f0e6d2',
+      wordWrap: { width: 280 }, lineSpacing: 3
+    }).setScrollFactor(0).setDepth(20005);
+  }
+
+  private refreshObjectivePanel(): void {
+    if (!this.objText || !this.objBg || !this.runner || !this.mission) return;
+    const lines: string[] = [`OBJECTIVES — ${this.mission.title}`];
+    for (const o of this.runner.visibleObjectives()) {
+      if (this.runner.isDone(o.id)) {
+        lines.push(`✓ ${o.text}`);
+      } else {
+        const p = Math.floor(Math.min(this.runner.progressOf(o), o.count ?? 1));
+        const cnt = o.count && o.count > 1 ? ` (${p}/${o.count})` : '';
+        lines.push(`▸ ${o.text}${cnt}`);
+      }
+    }
+    const hint = this.runner.activeHint();
+    if (hint) lines.push(`Hint: ${hint}`);
+    const sig = lines.join('\n');
+    if (sig === this.objSig) return;
+    this.objSig = sig;
+    this.objText.setText(sig);
+    this.objBg.setSize(300, 24 + lines.length * 17 + 16);
+  }
+
   private checkGameOver(): void {
     if (this.world.winner === null || this.gameOverShown) return;
+    if (this.mission) {
+      // mission outcomes route through the runner/overlay helpers
+      if (this.world.winner === Team.Player) {
+        this.showMissionOver(true, this.mission.outro);
+      } else {
+        this.showMissionOver(false, 'Your settlement has fallen to the night.');
+      }
+      return;
+    }
     this.gameOverShown = true;
     const win = this.world.winner === Team.Player;
 

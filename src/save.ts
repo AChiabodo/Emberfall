@@ -8,6 +8,8 @@ import { unitDef, buildingDef, upgradeDef } from './data';
 
 export interface SaveGame {
   v: 2;
+  /** mission id when saved inside a campaign mission */
+  mission?: string;
   seed: number;
   time: number;
   day: number;
@@ -29,6 +31,7 @@ export function validateSave(raw: unknown): SaveGame | null {
   const s = raw as SaveGame;
   if (s.v !== 2 || !Array.isArray(s.units) || !Array.isArray(s.buildings) ||
     !Array.isArray(s.upgrades) || typeof s.seed !== 'number') return null;
+  if (s.mission !== undefined && typeof s.mission !== 'string') return null;
   try {
     for (const u of s.units) unitDef(u.id);
     for (const b of s.buildings) buildingDef(b.id);

@@ -43,15 +43,24 @@ export class MenuScene extends Phaser.Scene {
     }).setOrigin(0.5);
     this.add.rectangle(VIEW_W / 2, 184, 420, 2, PAL.uiGoldDim);
 
-    // --- begin button ---
-    const btn = woodButton(this, VIEW_W / 2, beginY, 320, 56, 20001);
-    this.add.text(VIEW_W / 2, beginY, 'BEGIN THE SKIRMISH', {
-      fontFamily: DISPLAY_FONT, fontSize: '20px', color: '#f0e6d2'
+    // --- begin + campaign buttons ---
+    const btn = woodButton(this, VIEW_W / 2 - 170, beginY, 320, 56, 20001);
+    this.add.text(VIEW_W / 2 - 170, beginY, 'BEGIN THE SKIRMISH', {
+      fontFamily: DISPLAY_FONT, fontSize: '18px', color: '#f0e6d2'
     }).setOrigin(0.5).setDepth(20002);
     btn.on('pointerdown', () => {
       sfx.resume();
       sfx.click();
       this.scene.start('Game', {});
+    });
+    const cmb = woodButton(this, VIEW_W / 2 + 170, beginY, 320, 56, 20001);
+    this.add.text(VIEW_W / 2 + 170, beginY, 'CAMPAIGN', {
+      fontFamily: DISPLAY_FONT, fontSize: '18px', color: '#f0e6d2'
+    }).setOrigin(0.5).setDepth(20002);
+    cmb.on('pointerdown', () => {
+      sfx.resume();
+      sfx.click();
+      this.scene.start('MissionSelect');
     });
 
     // --- continue button (only when a save exists) ---

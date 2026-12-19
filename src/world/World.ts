@@ -68,6 +68,8 @@ export class World {
   playerFaction = 'ash';
   enemyFaction = 'coven';
   rules: WorldRules = { buildings: null, units: null };
+  /** campaign override: AI holds its line until this mission second */
+  aiPassiveUntil = 0;
   upgrades: [Set<string>, Set<string>] = [new Set(), new Set()];
 
   private fogTimer = 0;

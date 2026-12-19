@@ -3,6 +3,7 @@ import { VIEW_W, VIEW_H } from './config';
 import { BootScene } from './scenes/BootScene';
 import { MenuScene } from './scenes/MenuScene';
 import { GameScene } from './scenes/GameScene';
+import { MissionSelectScene } from './scenes/MissionSelectScene';
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -18,7 +19,7 @@ const game = new Phaser.Game({
     mode: Phaser.Scale.FIT,
     autoCenter: Phaser.Scale.CENTER_BOTH
   },
-  scene: [BootScene, MenuScene, GameScene]
+  scene: [BootScene, MenuScene, GameScene, MissionSelectScene]
 });
 
 // Dev/debug hook: lets tests (and the console) inspect the running game.
