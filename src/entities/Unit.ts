@@ -37,6 +37,8 @@ export class Unit extends Entity {
   cooldownTimer = 0;
   acquireTimer = 0;
   repathTimer = 0;
+  /** consecutive failed mine re-paths; two in a row drop the unreachable mine */
+  failedRepaths = 0;
 
   constructor(world: World, typeId: string, team: Team, x: number, y: number) {
     super(world, team);
@@ -96,6 +98,9 @@ export class Unit extends Entity {
   // ---------------- orders ----------------
   setPathTo(world: World, wx: number, wy: number): boolean {
     const map = world.map;
+    // clear first: a failed order must never leave the unit walking its
+    // previous route
+    this.path = [];
     let tx = Math.floor(wx / TILE);
     let ty = Math.floor(wy / TILE);
     if (!map.canWalk(tx, ty)) {
@@ -116,7 +121,10 @@ export class Unit extends Entity {
     this.mineTile = null;
     this.state = 'move';
     this.moveTarget = { x: wx, y: wy };
-    this.setPathTo(this.world, wx, wy);
+    if (!this.setPathTo(this.world, wx, wy)) {
+      this.state = 'idle';
+      this.moveTarget = null;
+    }
   }
 
   orderAttackMove(wx: number, wy: number): void {
@@ -125,7 +133,10 @@ export class Unit extends Entity {
     this.mineTile = null;
     this.state = 'attackmove';
     this.moveTarget = { x: wx, y: wy };
-    this.setPathTo(this.world, wx, wy);
+    if (!this.setPathTo(this.world, wx, wy)) {
+      this.state = 'idle';
+      this.moveTarget = null;
+    }
   }
 
   orderAttack(target: Entity): void {
@@ -147,7 +158,11 @@ export class Unit extends Entity {
     this.state = 'harvest';
     this.harvestPhase = 'toMine';
     this.target = null;
-    this.setPathTo(world, (tx + 0.5) * TILE, (ty + 0.5) * TILE);
+    if (!this.setPathTo(world, (tx + 0.5) * TILE, (ty + 0.5) * TILE)) {
+      this.mineTile = null;
+      this.state = 'idle';
+      this.harvestPhase = 'idle';
+    }
   }
 
   orderStop(): void {
@@ -192,13 +207,22 @@ export class Unit extends Entity {
             }
           } else if (this.mineTile) {
             // self-heal: a lost/blocked path back to the mine must retry,
-            // not leave the worker idle forever with a mine still assigned
-            this.state = 'harvest';
-            this.harvestPhase = 'toMine';
-            if (!this.setPathTo(world, (this.mineTile.x + 0.5) * TILE,
-              (this.mineTile.y + 0.5) * TILE)) {
-              this.state = 'idle';
-              this.harvestPhase = 'idle';
+            // not leave the worker idle forever with a mine still assigned —
+            // but rate-limited, and an unreachable mine is dropped after two
+            // failed attempts instead of burning A* every frame
+            if (this.repathTimer <= 0) {
+              this.state = 'harvest';
+              this.harvestPhase = 'toMine';
+              if (!this.setPathTo(world, (this.mineTile.x + 0.5) * TILE,
+                (this.mineTile.y + 0.5) * TILE)) {
+                this.state = 'idle';
+                this.harvestPhase = 'idle';
+                this.repathTimer = 0.5;
+                this.failedRepaths++;
+                if (this.failedRepaths >= 2) this.mineTile = null;
+              } else {
+                this.failedRepaths = 0;
+              }
             }
           }
         } else if (!this.def.tags.includes('support') && this.acquireTimer <= 0) {

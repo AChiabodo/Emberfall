@@ -369,17 +369,18 @@ export class World {
     return best;
   }
 
-  /** Enemy entities under the cursor (for right-click attack orders). */
+  /** Enemy entities under the cursor (for right-click attack orders).
+   *  Fog-gated like acquireTarget: no orders into unexplored or hidden fog. */
   visibleEnemiesAt(wx: number, wy: number): Entity[] {
     const list: Entity[] = [];
     for (const u of this.units) {
-      if (u.alive && u.team === Team.Enemy &&
+      if (u.alive && u.team === Team.Enemy && this.fog.isVisiblePixel(u.x, u.y) &&
         Phaser.Math.Distance.Between(wx, wy, u.x, u.y) < 26) {
         list.push(u);
       }
     }
     for (const b of this.buildings) {
-      if (b.alive && b.team === Team.Enemy &&
+      if (b.alive && b.team === Team.Enemy && this.fog.isExplored(b.tileX, b.tileY) &&
         wx >= b.tx * TILE && wx < (b.tx + b.def.size) * TILE &&
         wy >= b.ty * TILE && wy < (b.ty + b.def.size) * TILE) {
         list.push(b);

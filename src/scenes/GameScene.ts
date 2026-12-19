@@ -153,6 +153,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     // stale selection, a frozen AI (gameOverShown) and broken overlays
     this.selected = [];
     this.dragging = false;
+    this.camPan = false;
+    this.panStart = { x: 0, y: 0 };
+    this.panScroll = { x: 0, y: 0 };
+    this.dragStart = { x: 0, y: 0 };
+    this.dragStartWorld = { x: 0, y: 0 };
     this.placing = null;
     this.ghost = null;
     this.ghostBox = null;
@@ -304,7 +309,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       if (p.x < 18) vx -= 1;
       else if (p.x > VIEW_W - 18) vx += 1;
       if (p.y < 18) vy -= 1;
-      else if (p.y > VIEW_H - 18 && p.y < VIEW_H - HUD_BOTTOM) vy += 1;
+      // bottom band = the playfield strip immediately above the HUD
+      else if (p.y > VIEW_H - HUD_BOTTOM - 18) vy += 1;
     }
 
     if (vx !== 0 || vy !== 0) {

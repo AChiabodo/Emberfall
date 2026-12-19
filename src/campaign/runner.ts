@@ -56,7 +56,9 @@ export class MissionRunner {
       w.on('research-done', p => { if (p.team === 0) this.bump('research', 1, p.id); }),
       w.on('kill', p => { if (p.killer && p.killer.team === 0) this.bump('kill', 1); }),
       w.on('building-razed', p => {
-        if (p.building.team === 1) this.bump('raze', 1);
+        // pass the id so objectives with a target filter (e.g. the Coven
+        // Keep) are not completed by any other raze
+        if (p.building.team === 1) this.bump('raze', 1, p.building.typeId);
       })
     );
     for (const o of this.def.objectives) if (o.kind === 'survive') this.progress.set(o.id, 0);
