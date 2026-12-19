@@ -147,7 +147,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   // ==========================================================
   // Lifecycle
   // ==========================================================
-  create(data?: { save?: SaveGame; mission?: string }): void {
+  create(data?: { save?: SaveGame; mission?: string; seed?: number }): void {
     // scene.restart() reuses this instance, so field initializers do not
     // re-run — clear all per-game runtime state or the second match inherits
     // stale selection, a frozen AI (gameOverShown) and broken overlays
@@ -199,13 +199,16 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
     this.mission = missionById(data?.mission ?? data?.save?.mission ?? '') ?? undefined;
     this.worldSeed = data?.save ? data.save.seed
-      : (this.mission ? this.mission.map.seed : (Math.random() * 1e9) | 0);
+      : this.mission ? this.mission.map.seed
+      : (typeof data?.seed === 'number' ? data.seed : (Math.random() * 1e9) | 0);
     this.world = new World(
       this, this, this.worldSeed, !!data?.save || !!this.mission,
       this.mission ? (this.mission.rules.playerFaction ?? this.mission.faction) : 'ash',
       this.mission ? this.mission.rules.ai.faction : 'coven'
     );
     this.ai = new AIController(this.world);
+    // the difficulty's income edge is applied to the commander's team only
+    this.world.setIncomeMul(this.ai.team, this.ai.difficulty.incomeMul);
 
     this.cam = this.cameras.main;
     this.cam.setBounds(0, 0, WORLD_W, WORLD_H);

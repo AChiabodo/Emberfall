@@ -71,6 +71,8 @@ export class World {
   /** campaign override: AI holds its line until this mission second */
   aiPassiveUntil = 0;
   upgrades: [Set<string>, Set<string>] = [new Set(), new Set()];
+  /** per-team income multiplier (Hard's only edge); unset teams earn 1x */
+  private teamIncomeMul: number[] = [];
 
   private fogTimer = 0;
   private victoryTimer = 0;
@@ -118,6 +120,10 @@ export class World {
   }
 
   factionOf(team: Team): string { return team === Team.Player ? this.playerFaction : this.enemyFaction; }
+
+  /** income multiplier for a team (derived from the AI difficulty; 1 when unset) */
+  incomeMulOf(team: Team): number { return this.teamIncomeMul[team] ?? 1; }
+  setIncomeMul(team: Team, mul: number): void { this.teamIncomeMul[team] = mul; }
 
   upgradesFor(team: Team): UpgradeDef[] {
     const out: UpgradeDef[] = [];
@@ -437,13 +443,14 @@ export class World {
   // Economy & production
   // ----------------------------------------------------------
   deposit(u: Unit): void {
-    this.gold[u.team] += u.carry;
+    const amount = Math.round(u.carry * this.incomeMulOf(u.team));
+    this.gold[u.team] += amount;
     sfx.coin();
-    this.emit('deposit', { unit: u, amount: u.carry });
+    this.emit('deposit', { unit: u, amount });
   }
 
   addMoon(team: Team, n: number): void {
-    this.moon[team] = Math.min(MOON_CAP, this.moon[team] + n);
+    this.moon[team] = Math.min(MOON_CAP, this.moon[team] + Math.round(n * this.incomeMulOf(team)));
   }
 
   /** Returns an error message, or null on success. */

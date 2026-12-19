@@ -4,7 +4,7 @@
 // raw data modules, so adding a record is the only step needed.
 // ============================================================
 import type {
-  UnitDef, BuildingDef, UpgradeDef, AbilityDef, FactionDef
+  UnitDef, BuildingDef, UpgradeDef, AbilityDef, FactionDef, AiProfile, Cost
 } from './types';
 import { UNITS } from './units';
 import { BUILDINGS } from './buildings';
@@ -12,7 +12,7 @@ import { UPGRADES } from './upgrades';
 import { ABILITIES } from './abilities';
 import { FACTIONS } from './factions';
 
-export type { UnitDef, BuildingDef, UpgradeDef, AbilityDef, FactionDef };
+export type { UnitDef, BuildingDef, UpgradeDef, AbilityDef, FactionDef, AiProfile, Cost } from './types';
 export { UNITS, BUILDINGS, UPGRADES, ABILITIES, FACTIONS };
 export { ABILITY_EFFECTS } from './abilities';
 export { RANKS, KILL_XP, RAZE_XP, rankOf, unitStats, sightPx, moonInterval, moonIncomeOf, upgradesAffecting } from './stats';
