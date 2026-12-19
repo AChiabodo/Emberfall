@@ -755,7 +755,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
             const cx = e.x - (n - 1) * 3 + i * 6 - 2;
             g.fillStyle(0x1a1410, 0.8);
             g.fillRect(cx - 1, py - 1, 5, 5);
-            g.fillStyle(i === n - 1 ? 0xf0c25a : 0xe8e0cc, 1);
+            g.fillStyle(i === n - 1 ? PAL.gold.base : PAL.bone, 1);
             g.fillRect(cx, py, 3, 3);
           }
         }
@@ -1182,6 +1182,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       'harder after dusk — but all other vision shrinks.',
       'The enemy raids under cover of darkness. Keep torches',
       'Watchtowers near your workers.',
+      '',
+      'VETERANCY:  combat units gain XP from kills and rank up —',
+      'Veteran, Elite, Legendary — pips above the health bar and',
+      'a modest damage/health bonus each. Workers never rank.',
+      'Heroes level on the same curve.',
       '',
       'WIN:  raze every Night Coven building.'
     ].join('\n'), {
