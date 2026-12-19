@@ -27,10 +27,10 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   },
   range: {
     id: 'range', name: 'Range', faction: 'ash',
-    blurb: 'Trains archers.',
-    role: 'Production', notes: 'Ranged fire for the line; pair with guards against raiders.',
+    blurb: 'Trains archers and catapults.',
+    role: 'Production', notes: 'Ranged fire and siege for the line; pair with guards.',
     cost: { gold: 300, moon: 0 }, size: 2, hp: 550, sight: 5,
-    trains: ['archer'], researches: [], dropoff: false, moonAtNight: false,
+    trains: ['archer', 'catapult'], researches: [], dropoff: false, moonAtNight: false,
     raisedBy: ['worker'], artSize: [32, 32]
   },
   tower: {
@@ -57,9 +57,17 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     blurb: 'Tech building: steel weapon and armour upgrades for the Ash Pact.',
     role: 'Tech', notes: 'Only the Forge sharpens steel — guard it.',
     cost: { gold: 260, moon: 0 }, size: 2, hp: 600, sight: 5,
-    trains: ['priest', 'embercaller', 'catapult'],
+    trains: [],
     researches: ['iron-edges', 'iron-edges-2', 'iron-mail'],
     dropoff: false, moonAtNight: false,
+    raisedBy: ['worker'], artSize: [32, 32]
+  },
+  sanctum: {
+    id: 'sanctum', name: 'Ember Sanctum', faction: 'ash',
+    blurb: 'Hall of ember-priests: trains Priests and Embercallers.',
+    role: 'Caster hall', notes: 'Casters fold to fast raiders — keep a line in front of them.',
+    cost: { gold: 260, moon: 0 }, size: 2, hp: 550, sight: 5,
+    trains: ['priest', 'embercaller'], researches: [], dropoff: false, moonAtNight: false,
     raisedBy: ['worker'], artSize: [32, 32]
   },
   // --- Night Coven ---

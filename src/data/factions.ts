@@ -16,11 +16,13 @@ export const FACTIONS: Record<string, FactionDef> = {
         { id: 'barracks', atTime: 25, reserve: 120, count: 1 },
         { id: 'range', atTime: 70, reserve: 120, count: 1 },
         { id: 'forge', atTime: 55, reserve: 100, count: 1 },
+        { id: 'sanctum', atTime: 80, reserve: 100, count: 1 },
         { id: 'tower', atTime: 110, reserve: 200, count: 2 }
       ],
       unitMix: [
         { id: 'guard', weight: 3 }, { id: 'archer', weight: 2 },
-        { id: 'templar', weight: 2 }, { id: 'catapult', weight: 1 }
+        { id: 'templar', weight: 2 }, { id: 'catapult', weight: 1 },
+        { id: 'priest', weight: 1 }, { id: 'embercaller', weight: 1 }
       ],
       raidUnit: null, raidMoonReserve: 0,
       heroUnit: 'warden', heroAfter: 130,

@@ -312,12 +312,41 @@ function drawMoonWell(px: Px, team: number): void {
 }
 
 /** drawer per building id; artSize lives on the def, footprint matches it */
+function drawSanctum(px: Px, team: number): void {
+  px.contact(16, 29, 13, 2.5);
+  // stone hall with a tall slate roof and an ember-lit doorway
+  px.rampRect(5, 13, 22, 16, PAL.stone);
+  for (let x = 7; x < 27; x += 4) px.rect(x, 13, 1, 16, PAL.stone.shadow);
+  px.rect(5, 13, 22, 1, PAL.stone.light);
+  px.tri(3, 13, 16, 3, 29, 13, PAL.roof.base);
+  px.tri(3, 13, 16, 3, 16, 13, PAL.roof.light);
+  // roof-ridge ember brazier
+  px.rect(15, 1, 2, 3, PAL.stone.shadow);
+  px.px(15, 0, PAL.gold.hi);
+  px.px(16, 0, PAL.gold.base);
+  // doorway arch filled with ember light
+  px.rect(12, 19, 8, 10, PAL.stone.shadow);
+  px.rect(13, 21, 6, 8, PAL.timber.deep);
+  px.px(15, 26, PAL.gold.hi);
+  px.px(16, 25, PAL.gold.base);
+  px.px(17, 26, PAL.gold.base);
+  px.px(16, 27, 0xf0a05a);
+  // paired ember sconces
+  px.rect(7, 18, 2, 3, PAL.timber.deep);
+  px.px(7, 17, PAL.gold.base);
+  px.rect(23, 18, 2, 3, PAL.timber.deep);
+  px.px(23, 17, PAL.gold.base);
+  banner(px, 24, 15, team);
+  px.outline();
+}
+
 export const BUILDING_DRAWERS: Record<string, (px: Px, team: number) => void> = {
   keep: drawKeep,
   barracks: drawBarracks,
   range: drawRange,
   tower: drawTower,
   forge: drawForge,
+  sanctum: drawSanctum,
   ballistatower: drawBallistaTower,
   covenkeep: drawCovenKeep,
   shadowhall: drawShadowHall,

@@ -58,6 +58,16 @@ const BUILDING_ICONS: Record<string, (px: Px) => void> = {
     px.rect(5, 5, 6, 1, PAL.stone.shadow);
     px.rect(7, 8, 2, 3, PAL.rock.deep);
   },
+  sanctum: px => {
+    px.tri(3, 8, 8, 3, 13, 8, PAL.roof.base);
+    px.rect(4, 8, 8, 6, PAL.stone.base);
+    px.rect(4, 8, 8, 1, PAL.stone.light);
+    px.rect(6, 10, 4, 4, PAL.timber.deep);
+    px.px(7, 12, PAL.gold.hi);
+    px.px(8, 11, PAL.gold.base);
+    px.px(8, 2, PAL.gold.base);
+    px.px(8, 0, PAL.gold.hi);
+  },
   forge: px => {
     px.rect(4, 8, 9, 6, PAL.stone.base);
     px.tri(3, 8, 8, 4, 13, 8, PAL.roof.base);

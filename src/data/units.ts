@@ -49,7 +49,7 @@ export const UNITS: Record<string, UnitDef> = {
     id: 'priest', name: 'Priest', faction: 'ash',
     blurb: 'Mends wounded allies with ember-light. Never fights alone.',
     role: 'Support caster', notes: 'Mends the line mid-fight; loses to anything that reaches it.',
-    cost: { gold: 160, moon: 0 }, trainTime: 10, producedAt: ['forge'],
+    cost: { gold: 160, moon: 0 }, trainTime: 10, producedAt: ['sanctum'],
     stats: stats(90, 66, 6, 0, 120, 1.5),
     tags: ['caster', 'support'], abilities: ['mend']
   },
@@ -57,7 +57,7 @@ export const UNITS: Record<string, UnitDef> = {
     id: 'embercaller', name: 'Embercaller', faction: 'ash',
     blurb: 'Calls burning light down on a point. Powerful, slow to recharge.',
     role: 'Battle caster', notes: 'Bursts clustered troops; spread your army or eat the blast.',
-    cost: { gold: 170, moon: 0 }, trainTime: 11, producedAt: ['forge'],
+    cost: { gold: 170, moon: 0 }, trainTime: 11, producedAt: ['sanctum'],
     stats: stats(85, 64, 6, 8, 130, 1.6),
     tags: ['caster', 'ranged'], abilities: ['emberlash']
   },
@@ -65,7 +65,7 @@ export const UNITS: Record<string, UnitDef> = {
     id: 'catapult', name: 'Catapult', faction: 'ash',
     blurb: 'Siege engine. Hurls bolts that crack walls and towers.',
     role: 'Siege', notes: 'Cracks buildings from range; defenceless until an escort arrives.',
-    cost: { gold: 220, moon: 0 }, trainTime: 16, producedAt: ['forge'],
+    cost: { gold: 220, moon: 0 }, trainTime: 16, producedAt: ['range'],
     stats: stats(160, 44, 5, 34, 200, 2.6),
     tags: ['siege'], abilities: []
   },
