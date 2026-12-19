@@ -7,11 +7,13 @@ import { Building } from '../entities/Building';
 import {
   TILE, MAP_W, MAP_H, WORLD_W, WORLD_H, VIEW_W, VIEW_H,
   HUD_TOP, HUD_BOTTOM, MINIMAP_SIZE,
-  Team, Tile, MINIMAP_COLORS, SAVE_KEY, HARVEST_TIME
+  Team, Tile, MINIMAP_COLORS, SAVE_KEY, HARVEST_TIME, QUEUE_LIMIT
 } from '../config';
 import {
-  unitDef, buildingDef, abilityDef, upgradeDef, buildingIds
+  unitDef, buildingDef, abilityDef, upgradeDef, buildingIds,
+  unitCard, buildingCard, upgradeCard, abilityCard, costLine
 } from '../data';
+import { Tooltip, type TooltipSpec } from '../ui/tooltip';
 import { readSave, type SaveGame } from '../save';
 import { MissionRunner, type MissionHost } from '../campaign/runner';
 import { missionById, nextMissionId } from '../campaign';
@@ -111,12 +113,19 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private objBg?: Phaser.GameObjects.NineSlice;
   private objText?: Phaser.GameObjects.Text;
   private objSig = '';
+  private tooltip?: Tooltip;
+  private selSig = '';
 
   /** plain copy of the geometry table for eval-based audits */
   get hudLayout(): Record<string, { x0: number; y0: number; x1: number; y1: number }> {
     const out: Record<string, { x0: number; y0: number; x1: number; y1: number }> = {};
     for (const [k, v] of Object.entries(HUD_LAYOUT)) out[k] = { ...v };
     return out;
+  }
+
+  /** tooltip visibility for eval-based audits */
+  tooltipState(): { visible: boolean; title: string; lines: string[] } {
+    return this.tooltip?.state() ?? { visible: false, title: '', lines: [] };
   }
 
   constructor() { super('Game'); }
@@ -156,6 +165,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.objText?.destroy();
     this.objText = undefined;
     this.objSig = '';
+    this.tooltip?.destroy();
+    this.tooltip = undefined;
+    this.selSig = '';
 
     this.mission = missionById(data?.mission ?? data?.save?.mission ?? '') ?? undefined;
     this.worldSeed = data?.save ? data.save.seed
@@ -187,6 +199,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       .setScrollFactor(0).setDepth(19999).setAlpha(0);
 
     this.buildHUD();
+    this.tooltip = new Tooltip(this);
     if (this.mission) {
       this.buildObjectivePanel();
       this.runner = new MissionRunner(this.world, this.mission, this.missionHost());
@@ -294,6 +307,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   // ==========================================================
   private onPointerDown(pointer: Phaser.Input.Pointer): void {
     sfx.resume();
+    this.tooltip?.hide();
     if (this.gameOverShown) return;
     if (this.paused) return;
     if (pointer.button === 1) {
@@ -575,6 +589,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   // ==========================================================
   private togglePause(force?: boolean): void {
     this.paused = force ?? !this.paused;
+    if (this.paused) this.tooltip?.hide();
     this.destroyPausePanel();
     if (this.pausedTag) { this.pausedTag.destroy(); this.pausedTag = undefined; }
     if (!this.paused) return;
@@ -593,6 +608,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   /** ESC opens the full pause menu (and pauses the game). */
   private openPauseMenu(): void {
     this.cancelModes();
+    this.tooltip?.hide();
     this.paused = true;
     if (this.pausedTag) { this.pausedTag.destroy(); this.pausedTag = undefined; }
     this.destroyPausePanel();
@@ -903,6 +919,16 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       fontFamily: DISPLAY_FONT, fontSize: '16px', color: UI_COLOR.text
     }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
     helpBtn.on('pointerdown', () => this.toggleHelp());
+    this.chipTooltip({ x0: 4, y0: 8, x1: 124, y1: 40 },
+      { title: 'Gold', body: 'Mined by Workers and hauled to a completed Keep; pays for buildings, units and research.' });
+    this.chipTooltip({ x0: 124, y0: 8, x1: 244, y1: 40 },
+      { title: 'Moonstone', body: 'Distilled by completed Keeps only at night; pays for NightShades, Coven moon units and night techs.' });
+    this.chipTooltip({ x0: 956, y0: 8, x1: 1084, y1: 40 },
+      { title: 'Day and night', body: 'At night vision shrinks 45% except NightShades, and the Coven raids after dusk.' });
+    helpBtn.on('pointerover', () => this.tooltip?.show({
+      title: 'Field manual (H)', body: 'Controls, night rules and veterancy at a glance.'
+    }, { x: 1250, y: 9 }));
+    helpBtn.on('pointerout', () => this.tooltip?.hide());
 
     // --- bottom panel: one carved slab holds selection + command grid ---
     woodBar(this, VIEW_W / 2, VIEW_H - HUD_BOTTOM / 2, VIEW_W, HUD_BOTTOM, 20001, 'top');
@@ -940,6 +966,18 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     });
   }
 
+  /** invisible hover zone over a top-bar chip rect */
+  private chipTooltip(rect: { x0: number; y0: number; x1: number; y1: number },
+    spec: TooltipSpec): void {
+    const zone = this.add.rectangle((rect.x0 + rect.x1) / 2, (rect.y0 + rect.y1) / 2,
+      rect.x1 - rect.x0, rect.y1 - rect.y0, 0, 0)
+      .setScrollFactor(0).setDepth(20006).setInteractive();
+    zone.on('pointerover', () => this.tooltip?.show(spec, {
+      x: (rect.x0 + rect.x1) / 2, y: rect.y0
+    }));
+    zone.on('pointerout', () => this.tooltip?.hide());
+  }
+
   private minimapJump(pointer: Phaser.Input.Pointer): void {
     const mm = HUD_LAYOUT.minimap;
     const lx = pointer.x - mm.x0;
@@ -970,6 +1008,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private refreshSelectionInfo(): void {
     const sel = this.selected;
+    const sig = sel.map(e => e.id).join(',');
+    if (sig !== this.selSig) {
+      this.selSig = sig;
+      this.tooltip?.hide();
+    }
     if (!sel.length) {
       this.selPortrait.setVisible(false);
       this.selName.setText('');
@@ -1040,12 +1083,14 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const sig = parts.join('|');
     if (sig === this.cmdSig) return;
     this.cmdSig = sig;
+    this.tooltip?.hide();
 
     for (const o of this.cmdButtons) o.destroy();
     this.cmdButtons = [];
 
     interface Cell {
-      icon: string; label: string; cost: string; dim: boolean; run: () => void;
+      icon: string; label: string; cost: string; dim: boolean;
+      run: () => void; spec: TooltipSpec;
     }
     const cells: Cell[] = [];
     const gold = this.world.gold[Team.Player];
@@ -1060,10 +1105,22 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         const cost = nightLocked ? 'Night only' : missing
           ? `Needs ${this.world.requirementName(missing)}` : `${def.cost.gold}g` +
           (def.cost.moon ? `+${def.cost.moon}m` : '');
+        const card = unitCard(def);
         cells.push({
           icon: `unit_${t}_0`, label: def.name, cost,
           dim: nightLocked || !!missing || !affordable || building.underConstruction,
-          run: () => this.tryTrain(building, t)
+          run: () => this.tryTrain(building, t),
+          spec: {
+            title: card.title, subtitle: card.subtitle, body: card.body,
+            facts: card.facts.map(f => [f.label, f.value] as [string, string]),
+            footer: card.footer,
+            warning: nightLocked ? 'Night only — appears after dusk'
+              : missing ? `Needs ${this.world.requirementName(missing)}`
+              : building.queue.length >= QUEUE_LIMIT ? 'Queue full'
+              : building.underConstruction ? 'Still rising'
+              : moon < def.cost.moon ? 'Not enough moonstone'
+              : gold < def.cost.gold ? 'Not enough gold' : undefined
+          }
         });
       }
       for (const r of building.def.researches) {
@@ -1071,35 +1128,64 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         const def = upgradeDef(r);
         const missing = def.requires.find(q => !this.world.requirementMet(building.team, q));
         const affordable = gold >= def.cost.gold && moon >= def.cost.moon;
+        const ucard = upgradeCard(def);
         cells.push({
           icon: `icon_${r}`, label: def.name,
           cost: missing ? `Needs ${this.world.requirementName(missing)}`
             : building.research ? 'Researching'
             : `${def.cost.gold}g` + (def.cost.moon ? `+${def.cost.moon}m` : ''),
           dim: !!missing || !affordable || !!building.research || building.underConstruction,
-          run: () => this.tryResearch(building, r)
+          run: () => this.tryResearch(building, r),
+          spec: {
+            title: ucard.title, subtitle: ucard.subtitle, body: ucard.body,
+            facts: ucard.facts.map(f => [f.label, f.value] as [string, string]),
+            footer: ucard.footer,
+            warning: missing ? `Needs ${this.world.requirementName(missing)}`
+              : building.research ? 'Researching'
+              : building.underConstruction ? 'Still rising'
+              : moon < def.cost.moon ? 'Not enough moonstone'
+              : gold < def.cost.gold ? 'Not enough gold' : undefined
+          }
         });
       }
       const tier = building.def.upgradesTo;
       if (tier) {
         const affordable = gold >= tier.cost.gold && moon >= tier.cost.moon;
+        const tcard = buildingCard(buildingDef(tier.to));
         cells.push({
           icon: `cmd_${tier.to}`, label: 'Upgrade',
           cost: `${tier.cost.gold}g` + (tier.cost.moon ? `+${tier.cost.moon}m` : ''),
           dim: !affordable || !!building.research || building.underConstruction,
-          run: () => this.tryResearch(building, '__tier')
+          run: () => this.tryResearch(building, '__tier'),
+          spec: {
+            title: tcard.title, subtitle: tcard.subtitle, body: tcard.body,
+            facts: tcard.facts.map(f => [f.label, f.value] as [string, string]),
+            footer: `${costLine(tier.cost)} · ${tier.time}s`,
+            warning: building.research ? 'Researching'
+              : building.underConstruction ? 'Still rising'
+              : !affordable ? 'Not enough gold' : undefined
+          }
         });
       }
-      cells.push({ icon: 'cmd_rally', label: 'Rally', cost: '', dim: false, run: () => this.startRally() });
+      cells.push({
+        icon: 'cmd_rally', label: 'Rally', cost: '', dim: false, run: () => this.startRally(),
+        spec: { title: 'Rally', body: 'Click ground beside the hall: new units march there.' }
+      });
     } else if (sel.length) {
       for (const u of this.selectedUnits()) {
         for (const a of u.def.abilities) {
           const def = abilityDef(a);
           const cd = u.abilityCooldowns[a] ?? 0;
+          const acard = abilityCard(def);
           cells.push({
             icon: `icon_${a}`, label: def.name,
             cost: cd > 0 ? `${Math.ceil(cd)}s` : 'ready',
-            dim: cd > 0, run: () => this.startAbility(a)
+            dim: cd > 0, run: () => this.startAbility(a),
+            spec: {
+              title: acard.title, body: acard.body,
+              facts: acard.facts.map(f => [f.label, f.value] as [string, string]),
+              warning: cd > 0 ? `Recharging: ${Math.ceil(cd)}s` : undefined
+            }
           });
         }
       }
@@ -1111,16 +1197,31 @@ export class GameScene extends Phaser.Scene implements WorldHost {
           if (!bd.raisedBy.includes('worker')) continue;
           if (this.world.rules.buildings && !this.world.rules.buildings.includes(bid)) continue;
           const affordable = gold >= bd.cost.gold;
+          const bcard = buildingCard(bd);
           cells.push({
             icon: `cmd_${bid}`, label: bd.name, cost: `${bd.cost.gold}g`,
-            dim: !affordable, run: () => this.startPlacement(bid)
+            dim: !affordable, run: () => this.startPlacement(bid),
+            spec: {
+              title: bcard.title, subtitle: bcard.subtitle, body: bcard.body,
+              facts: bcard.facts.map(f => [f.label, f.value] as [string, string]),
+              footer: bcard.footer,
+              warning: !affordable ? 'Not enough gold' : undefined
+            }
           });
         }
       }
       if (units.some(u => !u.isWorker)) {
-        cells.push({ icon: 'icon_attackmove', label: 'Attack-Move', cost: '', dim: false, run: () => this.startAttackMove() });
+        cells.push({
+          icon: 'icon_attackmove', label: 'Attack-Move', cost: '', dim: false,
+          run: () => this.startAttackMove(),
+          spec: { title: 'Attack-Move', body: 'Click a destination; units engage enemies along the way.' }
+        });
       }
-      cells.push({ icon: 'icon_stop', label: 'Stop', cost: '', dim: false, run: () => this.world.commandStop(units) });
+      cells.push({
+        icon: 'icon_stop', label: 'Stop', cost: '', dim: false,
+        run: () => this.world.commandStop(units),
+        spec: { title: 'Stop', body: 'Halt every order on the selected units.' }
+      });
     }
 
     // paginate when the roster outgrows the 8x2 grid; the indicator cycles pages
@@ -1131,7 +1232,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     slice.forEach((cell, i) => {
       const col = i % 8;
       const row = Math.floor(i / 8);
-      this.makeButton(cellX(col), cellY(row), cell.icon, cell.label, cell.cost, cell.run, cell.dim);
+      this.makeButton(cellX(col), cellY(row), cell.icon, cell.label, cell.cost, cell.run, cell.dim, cell.spec);
     });
     if (pages > 1) {
       const pc = HUD_LAYOUT.pageCtl;
@@ -1151,12 +1252,18 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private makeButton(
     cx: number, cy: number, iconKey: string, label: string, cost: string,
-    cb: () => void, dim = false
+    cb: () => void, dim = false, spec?: TooltipSpec
   ): void {
     const slot = this.add.image(cx, cy, dim ? 'ui_slot_dim' : 'ui_slot')
       .setScrollFactor(0).setDepth(20002).setInteractive();
-    slot.on('pointerover', () => { if (!dim) slot.setTexture('ui_slot_hover'); });
-    slot.on('pointerout', () => slot.setTexture(dim ? 'ui_slot_dim' : 'ui_slot'));
+    slot.on('pointerover', () => {
+      if (!dim) slot.setTexture('ui_slot_hover');
+      if (spec) this.tooltip?.show(spec, { x: cx, y: cy - CELL_H / 2 });
+    });
+    slot.on('pointerout', () => {
+      slot.setTexture(dim ? 'ui_slot_dim' : 'ui_slot');
+      this.tooltip?.hide();
+    });
     const icon = this.add.image(cx, cy - 16, iconKey).setScrollFactor(0).setDepth(20003);
     if (dim) icon.setAlpha(0.45);
     const texSize = Math.max(icon.width, icon.height);
@@ -1169,7 +1276,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
     this.fitText(labelT, CELL_W - 4);
     this.fitText(costT, CELL_W - 4);
-    slot.on('pointerdown', () => { sfx.resume(); cb(); });
+    slot.on('pointerdown', () => { this.tooltip?.hide(); sfx.resume(); cb(); });
     this.cmdButtons.push(slot, icon, labelT, costT);
   }
 
@@ -1235,7 +1342,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private toggleHelp(force?: boolean): void {
     this.helpOpen = force ?? !this.helpOpen;
-    if (this.helpOpen) this.helpOpenedAt = this.time.now;
+    if (this.helpOpen) { this.helpOpenedAt = this.time.now; this.tooltip?.hide(); }
     if (this.helpPanel) {
       for (const o of this.helpPanel) o.destroy();
       this.helpPanel = undefined;
@@ -1323,6 +1430,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   /** Pre-mission briefing card; the match stays paused until BEGIN. */
   private showBriefing(def: MissionDef): void {
+    this.tooltip?.hide();
     this.paused = true;
     const objs: Phaser.GameObjects.GameObject[] = [];
     objs.push(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, PAL.shade, 0.8)
@@ -1358,6 +1466,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   /** Context-adaptive end-of-mission overlay with campaign navigation. */
   private showMissionOver(win: boolean, body: string): void {
     if (this.missionOver || !this.mission) return;
+    this.tooltip?.hide();
     this.missionOver = true;
     this.gameOverShown = true;
     if (win) markComplete(this.mission.id);
