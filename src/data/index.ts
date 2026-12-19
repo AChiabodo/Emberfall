@@ -19,6 +19,12 @@ export { RANKS, KILL_XP, RAZE_XP, rankOf, unitStats, sightPx, moonInterval, moon
 export type { UnitStats, RankDef, TempBuff } from './stats';
 export { costLine, cellLabel, contentName, cellName, unitFacts, buildingFacts, upgradeEffectLines, unitCard, buildingCard, upgradeCard, abilityCard } from './inspect';
 export type { Fact, Card } from './inspect';
+export {
+  AI_DIFFICULTIES, AI_BEHAVIOURS, AI_TUNING, DIFFICULTY_IDS, BEHAVIOUR_IDS,
+  DEFAULT_DIFFICULTY, DEFAULT_BEHAVIOUR, asDifficulty, asBehaviour,
+  difficultyDef, behaviourDef
+} from './ai';
+export type { AIDifficulty, AIBehaviour, DifficultyProfile, BehaviourProfile } from './ai';
 
 export function unitDef(id: string): UnitDef {
   const d = UNITS[id];

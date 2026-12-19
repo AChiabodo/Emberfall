@@ -123,8 +123,12 @@ export interface AiProfile {
   unitMix: Array<{ id: string; weight: number }>;   // id or tag
   raidUnit: string | null;
   raidMoonReserve: number;
+  /** living + queued raiders the profile keeps in reserve at night */
+  raidCount: number;
   heroUnit: string | null;
   heroAfter: number;
+  /** gold held back so the hero never empties the war chest */
+  heroReserve: number;
   researchOrder: string[];
   aggression: number;       // wave size multiplier
   passiveUntil: number;     // no army/waves before this sim time
