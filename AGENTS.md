@@ -23,14 +23,22 @@ never when the code merely compiles.
 
 ## Layout
 
-- `src/config.ts` — all enums, tunables, `SAVE_KEY`, view metrics. Source of truth for balance.
+- `src/config.ts` — enums, globals, `SAVE_KEY`/`CAMPAIGN_KEY`, view metrics. Balance numbers live
+  in `src/data/*`, not here.
+- `src/data/` — `types.ts` (UnitDef/BuildingDef/UpgradeDef/AbilityDef/FactionDef), `stats.ts`
+  (rank curve + stat pipeline), per-entity def files and `factions.ts` (AI profiles). Registries in
+  `index.ts` are the only lookup surface.
+- `src/campaign/` — `types.ts` (MissionDef), `runner.ts` (event-bus driven objective/trigger eval),
+  `state.ts` (`CAMPAIGN_KEY` progress), `missions/` one data file per mission + `index.ts` registry.
+- `src/save.ts` — save schema v2 (string ids, seed + deltas) and validation.
+- `src/art/` — palette, pixel kit, unit/building/icon drawers keyed by content id, UI skin.
 - `src/main.ts` — Phaser bootstrap; exposes `window.__EMBERFALL__` (the game) for eval-based testing.
-- `src/textures.ts` — every procedural texture: units, buildings, command icons, terrain, emblems.
+- `src/textures.ts` — iterates the registries; every texture key derives from a def id.
 - `src/entities/` — `Entity` base; `Unit`, `Building`, `Projectile` own their own state and motion.
 - `src/world/` — `TileMap`, `Pathfinding`, `Fog`, `DayNight`; `World` mediates orders, combat,
   economy, spawns. Entities never reach across into each other; go through `World`.
 - `src/systems/AIController.ts` — enemy commander (economy, builds, waves, night raids).
-- `src/scenes/` — `BootScene`, `MenuScene`, `GameScene`. `GameScene` owns input, camera, HUD,
+- `src/scenes/` — `BootScene`, `MenuScene`, `MissionSelectScene`, `GameScene`. `GameScene` owns input, camera, HUD,
   placement ghosts, pause menu, save/load.
 - `src/utils/` — seeded `rng`, WebAudio `audio` (sfx).
 
@@ -54,6 +62,17 @@ never when the code merely compiles.
   Load Game is `scene.restart({ save })`. Adding a field to the sim means adding it to `SaveGame`.
 - **Completion toasts are player-only** — `Building` checks its team before calling
   `world.host.showToast`; keep new feedback player-facing the same way.
+- **Content is id-based, never ordinal**: texture keys (`unit_<id>_<team>`), command cards
+  (`cmd_<buildingId>`) and icons (`icon_<upgradeId|abilityId>`) all derive from string ids in the
+  registries. Adding content means adding a def (+ art drawer/icon); never switch on ordinals.
+- **Combat reads the pipeline, not the def**: `unit.statsNow()` applies veterancy ranks and
+  researched upgrades; raw `def.stats` is base only. Same for building auras and moon intervals.
+- **Missions are data**: a mission is a `MissionDef` file listed in `src/campaign/index.ts`. The
+  runner subscribes to `World`'s typed event bus — do not add mission-specific branches to
+  `World` or `GameScene`; extend the def or the trigger action set instead.
+- **Saves are versioned**: `SAVE_KEY` is `emberfall-save-v2` (string ids + seed deltas); campaign
+  progress uses `CAMPAIGN_KEY` (`emberfall-campaign-v1`). Both discard corrupt data with a toast.
+  New sim fields must go into `SaveGame` and `validateSave`.
 
 ## Automating browser checks
 

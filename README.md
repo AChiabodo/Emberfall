@@ -18,12 +18,76 @@ a **dynamic day/night cycle** and a second resource — **moonstone** — that o
 
 - Two factions (Ash Pact vs Night Coven), procedurally generated skirmish map
 - Workers harvest gold from mines and haul it to your Keep
-- Buildings: Keep, Barracks, Range, Watchtower (auto-attacking) — placed with a validity ghost
-- Unit production queues, rally-free spawn, attack-move, stop orders
+- Buildings placed with a validity ghost; production queues, rally-free spawn, attack-move, stop orders
 - Box selection, right-click context commands, fog of war (explored/visible), minimap with
   click-to-jump, HP/progress bars, toasts, synthesized sound effects — **zero external assets**
   (all sprites are drawn in code, all SFX synthesized with WebAudio)
 - Victory: raze every enemy building. Defeat: lose all buildings and workers.
+
+## The two houses
+
+Both sides share the worker, the keep-as-dropoff rule and the moonstone night economy, and differ
+by roster, tech buildings and night economics (mirrored WC2 stat parity — flavour lives in data):
+
+| | Ash Pact | Night Coven |
+|---|---|---|
+| Keep | `keep` | `covenkeep` |
+| Barracks | `barracks` (guard, templar) | `shadowhall` (nightshade) |
+| ranged / tech | `range` (archer) · `forge` (priest, embercaller, catapult) | `moonshrine` (moonsinger, dreadbrute, moonmender) |
+| defence | `tower` → tier-up `ballistatower` | `thornspire` |
+| utility | — | `moonwell` (night-only heal aura) |
+| hero | `warden` (Twilight Nova) | `hexmother` (Night Shroud) |
+| techs | iron edges/mail tiers, dawn torches, warden oath | night sprint, moon ritual tiers, moon tithe |
+
+Counter-play is in the data: templars tank archers, catapults crack buildings, dreadbrutes win
+melee but lose to ranged kiting, moonmenders out-heal embercallers at night, and every combat
+unit's `tags` describe what it counters.
+
+## Progression
+
+- **Veterancy**: combat units gain XP from kills (workers excluded). Veteran / Elite / Legendary
+  at 30 / 80 / 160 XP — pips above the health bar, a rank line in the selection panel and a modest
+  damage/health bonus per rank. Heroes level on the same curve.
+- **Research**: buildings carry upgrade lists (`forge` → iron edges/mail, `tower` → dawn torches,
+  `moonshrine` → moon rituals, `covenkeep` → warden-style oath techs). Progress shows as a bar on
+  the building; the AI researches from its faction profile.
+- **Tier-ups**: the Watchtower upgrades in place to the Ballista Tower keeping position, HP ratio,
+  queue and rally (`research: '__tier'`).
+
+## Campaign
+
+`src/campaign/` runs missions parallel to skirmish: a data-only `MissionDef` (map seed, start
+entities, rules, objectives, triggers, hints) plus a `MissionRunner` that subscribes to the typed
+world event bus — the engine never knows a mission exists. Mission select, briefing cards,
+an objective tracker panel and context-adaptive victory/defeat overlays are all driven by the def.
+Progress lives in `emberfall-campaign-v1` (corrupt data degrades to a fresh campaign).
+
+- **1. The Ash Pact** — tutorial: select → harvest → build → train → rally → first night,
+  moonstone and a scripted raid.
+- **2. Hold the Dawn** — survive two scripted night waves while keeping the economy alive.
+- **3. Break the Coven** — counterattack: march out and raze the Coven Keep.
+
+## Adding content
+
+Everything is data-first; the registries in `src/data/index.ts` pick it up automatically:
+
+1. **Unit / building / upgrade / ability**: add a def to `src/data/units.ts` (or the matching
+   file) with a stable string id. `producedAt`, `requires`, `upgradesTo`, `researches`, `abilities`
+   wire the command card, AI mix and texture keys (`unit_<id>_<team>`, `bld_<id>_<team>`,
+   `cmd_<id>`, `icon_<upgradeId|abilityId>`) with no scene changes.
+2. **Art**: add a drawer to `UNIT_DRAWERS` / `BUILDING_DRAWERS` in `src/art/` (16px art baked ×2,
+   1px outline, contact shadow, team colour blocks) and an icon glyph in `src/art/icons.ts`.
+3. **Faction AI**: extend `src/data/factions.ts` — build order, unit mix, raid unit, research
+   order and aggression are all profile data the AI reads.
+4. **Mission**: write `src/campaign/missions/<name>.ts` exporting a `MissionDef`, list it in
+   `src/campaign/index.ts`. Objectives use the typed kinds the runner evaluates (`select`,
+   `harvest`, `build`, `train`, `research`, `kill`, `raze`, `survive`, `rally`); triggers fire on
+   mission time, day/night phase or objective completion.
+5. **Balance**: numbers live only in the data modules and `src/config.ts` — never inline tunables
+   in logic.
+
+Saves are versioned (`emberfall-save-v2`, seed + entity deltas by string id); older or corrupt
+saves are discarded with a toast, never half-applied.
 
 ## Design lineage (what we borrow, what stays ours)
 
@@ -74,11 +138,15 @@ Select the **Warden** → Twilight Nova button.
 
 ```
 src/
-  config.ts            all balance data & constants
+  config.ts            enums, globals & view metrics (balance lives in data/)
+  data/                unit/building/upgrade/ability/faction defs + stat pipeline
+  campaign/            MissionDef types, runner, progress state, missions/
   textures.ts          procedural sprite/terrain generation
+  art/                 palette, pixel kit, unit/building/icon drawers, UI skin
+  save.ts              save schema v2 + validation
   utils/               rng, synthesized audio
   world/               TileMap (gen + corridors), A* pathfinding, fog, day/night, World sim
   entities/            Entity, Unit (state machine), Building, Projectile
-  systems/             EnemyAI controller
-  scenes/              Boot, Menu, Game (sim + HUD + input)
+  systems/             EnemyAI controller (reads faction aiProfile)
+  scenes/              Boot, Menu, MissionSelect, Game (sim + HUD + input)
 ```
