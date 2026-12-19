@@ -25,12 +25,15 @@ never when the code merely compiles.
 
 - `src/config.ts` — enums, globals, `SAVE_KEY`/`CAMPAIGN_KEY`, view metrics. Balance numbers live
   in `src/data/*`, not here.
-- `src/data/` — `types.ts` (UnitDef/BuildingDef/UpgradeDef/AbilityDef/FactionDef), `stats.ts`
-  (rank curve + stat pipeline), per-entity def files and `factions.ts` (AI profiles). Registries in
-  `index.ts` are the only lookup surface.
+- `src/data/` — `types.ts` (UnitDef/BuildingDef/UpgradeDef/AbilityDef/FactionDef, each with
+  `role`/`notes`), `stats.ts` (rank curve + stat pipeline), `inspect.ts` (defs → panel rows and
+  tooltip cards; no Phaser/entity imports), per-entity def files and `factions.ts` (AI profiles).
+  Registries in `index.ts` are the only lookup surface.
 - `src/campaign/` — `types.ts` (MissionDef), `runner.ts` (event-bus driven objective/trigger eval),
   `state.ts` (`CAMPAIGN_KEY` progress), `missions/` one data file per mission + `index.ts` registry.
 - `src/save.ts` — save schema v2 (string ids, seed + deltas) and validation.
+- `src/ui/tooltip.ts` — the single hover-tooltip surface (spec in, panel out); every command card
+  and resource chip feeds it.
 - `src/art/` — palette, pixel kit, unit/building/icon drawers keyed by content id, UI skin.
 - `src/main.ts` — Phaser bootstrap; exposes `window.__EMBERFALL__` (the game) for eval-based testing.
 - `src/textures.ts` — iterates the registries; every texture key derives from a def id.
@@ -73,6 +76,14 @@ never when the code merely compiles.
 - **Saves are versioned**: `SAVE_KEY` is `emberfall-save-v2` (string ids + seed deltas); campaign
   progress uses `CAMPAIGN_KEY` (`emberfall-campaign-v1`). Both discard corrupt data with a toast.
   New sim fields must go into `SaveGame` and `validateSave`.
+- **HUD geometry lives in one table**: `HUD_LAYOUT` in `src/scenes/GameScene.ts` (mirrored by the
+  `gs.hudLayout` getter). Edit the table, never scatter literals; every HUD element reads it.
+- **Tooltip/HUD children carry explicit `scrollFactor(0)` + depth** — containers do not propagate
+  them for hit-testing or draw order; never nest containers for HUD chrome.
+- **UI strings come from `src/data/inspect.ts` over defs** (unitFacts/buildingFacts/upgradeEffect
+  Lines/cards): never write a second copy of a balance number into scene code.
+- **`GameScene.create()` resets the tooltip and panel caches** (`tooltip`, `selSig`, `selPanelSig`,
+  `objSig`, `cmdSig`) or a restart inherits stale HUD state.
 
 ## Automating browser checks
 
@@ -80,7 +91,9 @@ never when the code merely compiles.
 - `window.__EMBERFALL__` is the Phaser game; `game.scene.getScene('Game')` is the GameScene.
   Eval helpers on it: `worldSeed`, `paused`, `placing`, `world.commandHarvest`, `commandMove`,
   `castNova`, `queueUnit`, `placeBuilding`, `findFreeSpotNear`, `clickSelect`, `setSelection`,
-  `togglePause`, `cancelModes`.
+  `togglePause`, `cancelModes`, plus the UI audit hooks `gs.hudLayout`, `gs.selectionLines()` and
+  `gs.tooltipState()`; `window.__EMBERFALL_DATA__` exposes the registries and `inspect.ts`.
+  Never screenshot at camera zoom ≠ 1: zoom scales scrollFactor-0 HUD objects with the camera.
 - The canvas is FIT-scaled (~0.868, x-offset ~114): scale mouse coordinates from game to screen.
 - Synthetic `KeyboardEvent`s carry `keyCode: 0` unless you `Object.defineProperty` the real code
   (Phaser reads `keyCode`, not `code`); send keydown, wait a frame, then keyup, or the key sticks.

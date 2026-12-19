@@ -33,7 +33,8 @@ by roster, tech buildings and night economics (mirrored WC2 stat parity — flav
 |---|---|---|
 | Keep | `keep` | `covenkeep` |
 | Barracks | `barracks` (guard, templar) | `shadowhall` (nightshade) |
-| ranged / tech | `range` (archer) · `forge` (priest, embercaller, catapult) | `moonshrine` (moonsinger, dreadbrute, moonmender) |
+| ranged / siege | `range` (archer, catapult) | `moonshrine` (moonsinger, dreadbrute, moonmender) |
+| tech | `forge` (steel upgrades only) · `sanctum` (priest, embercaller) | — |
 | defence | `tower` → tier-up `ballistatower` | `thornspire` |
 | utility | — | `moonwell` (night-only heal aura) |
 | hero | `warden` (Twilight Nova) | `hexmother` (Night Shroud) |
@@ -48,9 +49,9 @@ unit's `tags` describe what it counters.
 - **Veterancy**: combat units gain XP from kills (workers excluded). Veteran / Elite / Legendary
   at 30 / 80 / 160 XP — pips above the health bar, a rank line in the selection panel and a modest
   damage/health bonus per rank. Heroes level on the same curve.
-- **Research**: buildings carry upgrade lists (`forge` → iron edges/mail, `tower` → dawn torches,
-  `moonshrine` → moon rituals, `covenkeep` → warden-style oath techs). Progress shows as a bar on
-  the building; the AI researches from its faction profile.
+- **Research**: buildings carry upgrade lists (`forge` → iron edges/mail steel tiers, `tower` →
+  dawn torches, `moonshrine` → moon rituals, `keep` → warden oath). Progress shows as a bar on
+  the building and in the selection panel; the AI researches from its faction profile.
 - **Tier-ups**: the Watchtower upgrades in place to the Ballista Tower keeping position, HP ratio,
   queue and rally (`research: '__tier'`).
 
@@ -72,11 +73,13 @@ Progress lives in `emberfall-campaign-v1` (corrupt data degrades to a fresh camp
 Everything is data-first; the registries in `src/data/index.ts` pick it up automatically:
 
 1. **Unit / building / upgrade / ability**: add a def to `src/data/units.ts` (or the matching
-   file) with a stable string id. `producedAt`, `requires`, `upgradesTo`, `researches`, `abilities`
-   wire the command card, AI mix and texture keys (`unit_<id>_<team>`, `bld_<id>_<team>`,
-   `cmd_<id>`, `icon_<upgradeId|abilityId>`) with no scene changes.
+   file) with a stable string id **and `role` + `notes`** (the selection panel and tooltips print
+   them). `producedAt`, `requires`, `upgradesTo`, `researches`, `abilities` wire the command
+   card, AI mix and texture keys (`unit_<id>_<team>`, `bld_<id>_<team>`, `cmd_<id>`,
+   `icon_<upgradeId|abilityId>`) with no scene changes.
 2. **Art**: add a drawer to `UNIT_DRAWERS` / `BUILDING_DRAWERS` in `src/art/` (16px art baked ×2,
    1px outline, contact shadow, team colour blocks) and an icon glyph in `src/art/icons.ts`.
+   UI chrome textures are baked once by `drawUiTextures` in `src/art/ui.ts`.
 3. **Faction AI**: extend `src/data/factions.ts` — build order, unit mix, raid unit, research
    order and aggression are all profile data the AI reads.
 4. **Mission**: write `src/campaign/missions/<name>.ts` exporting a `MissionDef`, list it in
@@ -84,7 +87,8 @@ Everything is data-first; the registries in `src/data/index.ts` pick it up autom
    `harvest`, `build`, `train`, `research`, `kill`, `raze`, `survive`, `rally`); triggers fire on
    mission time, day/night phase or objective completion.
 5. **Balance**: numbers live only in the data modules and `src/config.ts` — never inline tunables
-   in logic.
+   in logic. `src/data/inspect.ts` turns defs into panel rows and tooltip cards, so UI text is
+   generated from the same numbers the sim reads — never a second copy.
 
 Saves are versioned (`emberfall-save-v2`, seed + entity deltas by string id); older or corrupt
 saves are discarded with a toast, never half-applied.
@@ -129,6 +133,7 @@ npm run build    # type-check + production bundle in dist/
 | Minimap click | Jump camera |
 | ESC | Cancel placement / targeting / selection |
 | H | Field manual |
+| Hover a command card or resource chip | Tooltip: role, cost, live stats, what blocks it now |
 
 Select a **Worker** → command card shows building options.
 Select a **building** → command card shows trainable units (NightShade appears at night).
