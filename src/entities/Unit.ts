@@ -1,11 +1,8 @@
 import * as Phaser from 'phaser';
 import { Entity } from './Entity';
 import type { World } from '../world/World';
-import {
-  TILE, Tile, UNIT_DEFS, Team, UnitType, UnitDef,
-  NIGHT_SIGHT_MULT, NIGHT_DAMAGE_MULT, NIGHT_SPEED_MULT,
-  HARVEST_TIME, CARRY_AMOUNT
-} from '../config';
+import { TILE, Tile, Team, HARVEST_TIME, CARRY_AMOUNT } from '../config';
+import { unitDef, rankOf, unitStats, sightPx, type UnitDef, type UnitStats, type TempBuff } from '../data';
 import { sfx } from '../utils/audio';
 import { findPath, pathToPixels } from '../world/Pathfinding';
 
@@ -14,8 +11,12 @@ export type HarvestPhase = 'idle' | 'toMine' | 'mining' | 'toDrop';
 
 export class Unit extends Entity {
   readonly kind = 'unit' as const;
-  type: UnitType;
+  typeId: string;
   def: UnitDef;
+  xp = 0;
+  /** temporary combat buff (e.g. Night Shroud); cleared when it expires */
+  buff: TempBuff | null = null;
+  abilityCooldowns: Record<string, number> = {};
 
   state: UnitState = 'idle';
   path: { x: number; y: number }[] = [];
@@ -36,36 +37,60 @@ export class Unit extends Entity {
   cooldownTimer = 0;
   acquireTimer = 0;
   repathTimer = 0;
-  novaCooldown = 0;
 
-  constructor(world: World, type: UnitType, team: Team, x: number, y: number) {
+  constructor(world: World, typeId: string, team: Team, x: number, y: number) {
     super(world, team);
-    this.type = type;
-    this.def = UNIT_DEFS[type];
-    this.maxHp = this.def.hp;
-    this.hp = this.def.hp;
+    this.typeId = typeId;
+    this.def = unitDef(typeId);
+    const st = this.statsNow();
+    this.maxHp = st.maxHp;
+    this.hp = st.maxHp;
     this.x = x;
     this.y = y;
-    this.radius = type === UnitType.Hero ? 13 : 11;
-    this.sprite = world.scene.add.image(x, y, `unit_${type}_${team}`);
+    this.radius = this.def.tags.includes('hero') ? 13 : 11;
+    this.sprite = world.scene.add.image(x, y, `unit_${typeId}_${team}`);
     this.sprite.setDepth(y);
     world.units.push(this);
   }
 
-  // ---------------- modifiers ----------------
-  speedNow(): number {
-    return this.def.speed * (this.def.nightShade && this.world.dayNight.isNight ? NIGHT_SPEED_MULT : 1);
+  // ---------------- stat pipeline ----------------
+  get isWorker(): boolean { return this.def.tags.includes('harvest'); }
+
+  rank() { return rankOf(this.xp); }
+
+  statsNow(): UnitStats {
+    if (this.buff && this.world.time > this.buff.until) this.buff = null;
+    return unitStats(this.def, this.world.upgradesFor(this.team), this.rank(),
+      this.world.dayNight.isNight, this.buff);
   }
 
-  damageNow(): number {
-    return this.def.damage * (this.def.nightShade && this.world.dayNight.isNight ? NIGHT_DAMAGE_MULT : 1);
+  speedNow(): number { return this.statsNow().speed; }
+  damageNow(): number { return this.statsNow().damage; }
+  armorNow(): number { return this.statsNow().armor; }
+
+  /** Vision in pixels — night shrinks it unless the def grants night vision. */
+  sightPx(): number { return sightPx(this.statsNow()); }
+
+  /** re-resolve maxHp after upgrades/ranks change; heal by the gained amount */
+  refreshMaxHp(): void {
+    const next = this.statsNow().maxHp;
+    if (next === this.maxHp) return;
+    this.hp = Math.min(next, this.hp + Math.max(0, next - this.maxHp));
+    this.maxHp = next;
   }
 
-  /** Vision in pixels — night shrinks it unless you're a NightShade. */
-  sightPx(): number {
-    const night = this.world.dayNight.isNight;
-    const mult = this.def.nightShade || !night ? 1 : NIGHT_SIGHT_MULT;
-    return this.def.sight * TILE * mult;
+  addXp(n: number): void {
+    if (this.def.tags.includes('harvest')) return; // workers never rank
+    const before = this.rank()?.rank ?? 0;
+    this.xp += n;
+    const after = this.rank()?.rank ?? 0;
+    if (after > before) {
+      this.refreshMaxHp();
+      if (this.team === Team.Player) {
+        this.world.host.showToast(`${this.def.name} is now ${this.rank()!.name}!`);
+      }
+      this.world.emit('rank-up', { unit: this, rank: after });
+    }
   }
 
   // ---------------- orders ----------------
@@ -141,11 +166,13 @@ export class Unit extends Entity {
     this.cooldownTimer -= dt;
     this.acquireTimer -= dt;
     this.repathTimer -= dt;
-    if (this.novaCooldown > 0) this.novaCooldown -= dt;
+    for (const k of Object.keys(this.abilityCooldowns)) {
+      if (this.abilityCooldowns[k] > 0) this.abilityCooldowns[k] -= dt;
+    }
 
     switch (this.state) {
       case 'idle': {
-        if (this.def.harvest) {
+        if (this.isWorker) {
           if (this.carry > 0) {
             // a loaded worker with no orders heads home to deposit
             const drop = world.nearestDropoff(this);
@@ -165,7 +192,7 @@ export class Unit extends Entity {
               this.harvestPhase = 'idle';
             }
           }
-        } else if (!this.def.harvest && this.acquireTimer <= 0) {
+        } else if (this.acquireTimer <= 0) {
           this.acquireTimer = 0.4;
           const t = world.acquireTarget(this);
           if (t) {
@@ -214,19 +241,21 @@ export class Unit extends Entity {
           }
           break;
         }
+        const st = this.statsNow();
         const dist = Phaser.Math.Distance.Between(this.x, this.y, t.x, t.y);
-        if (dist <= this.def.range + t.radius) {
+        if (dist <= st.range + t.radius) {
           this.path = [];
           this.sprite.setFlipX(t.x < this.x);
           if (this.cooldownTimer <= 0) {
-            this.cooldownTimer = this.def.cooldown;
-            const dmg = this.damageNow();
-            if (this.def.melee) {
-              t.takeDamage(dmg);
+            this.cooldownTimer = st.cooldown;
+            const dmg = st.damage;
+            if (dmg <= 0) break; // healers strike only through abilities
+            if (this.def.tags.includes('ranged')) {
+              world.spawnProjectile(this.x, this.y, t, dmg, this.team, this);
+            } else {
+              t.takeDamage(Math.max(1, dmg - t.armorNow()), this);
               world.host.spark(t.x, t.y);
               sfx.hit();
-            } else {
-              world.spawnProjectile(this.x, this.y, t, dmg, this.team, this);
             }
           }
         } else {

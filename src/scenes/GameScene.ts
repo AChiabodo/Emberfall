@@ -7,28 +7,15 @@ import { Building } from '../entities/Building';
 import {
   TILE, MAP_W, MAP_H, WORLD_W, WORLD_H, VIEW_W, VIEW_H,
   HUD_TOP, HUD_BOTTOM, MINIMAP_SIZE,
-  Team, Tile, UnitType, BuildingType, UNIT_DEFS, BUILDING_DEFS,
-  MINIMAP_COLORS, NOVA_RADIUS, SAVE_KEY, HARVEST_TIME
+  Team, Tile, MINIMAP_COLORS, SAVE_KEY, HARVEST_TIME
 } from '../config';
+import {
+  unitDef, buildingDef, abilityDef, upgradeDef, buildingIds
+} from '../data';
+import { readSave, type SaveGame } from '../save';
 import { sfx } from '../utils/audio';
 import { DISPLAY_FONT, BODY_FONT, woodBar, framePanel, woodButton } from '../art/ui';
 import { PAL } from '../art/palette';
-
-export interface SaveGame {
-  v: 1;
-  seed: number;
-  time: number;
-  day: number;
-  gold: [number, number];
-  moon: [number, number];
-  cam: [number, number];
-  units: Array<{ t: number; m: number; x: number; y: number; hp: number }>;
-  buildings: Array<{
-    t: number; m: number; tx: number; ty: number; hp: number;
-    uc: boolean; cp: number; q: number[]; tp: number;
-    r: { x: number; y: number } | null;
-  }>;
-}
 
 const CMD_X = 210;
 const CMD_Y = VIEW_H - HUD_BOTTOM + 14;
@@ -49,10 +36,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private dragStart = { x: 0, y: 0 };
   private dragStartWorld = { x: 0, y: 0 };
 
-  private placing: BuildingType | null = null;
+  private placing: string | null = null;
   private ghost: Phaser.GameObjects.Image | null = null;
   private ghostBox: Phaser.GameObjects.Graphics | null = null;
-  private targetingNova = false;
+  private targetingAbility: string | null = null;
   private targetingAttackMove = false;
 
   private fogTex!: Phaser.Textures.CanvasTexture;
@@ -72,6 +59,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private selInfo!: Phaser.GameObjects.Text;
   private cmdButtons: Phaser.GameObjects.GameObject[] = [];
   private cmdSig = '';
+  private cmdPage = 0;
   private minimapTex!: Phaser.Textures.CanvasTexture;
   private minimapImg!: Phaser.GameObjects.Image;
   private minimapTimer = 0;
@@ -103,8 +91,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.placing = null;
     this.ghost = null;
     this.ghostBox = null;
-    this.targetingNova = false;
+    this.targetingAbility = null;
     this.targetingAttackMove = false;
+    this.cmdPage = 0;
     this.cmdSig = '';
     this.toast = undefined;
     this.toastTimer = undefined;
@@ -219,7 +208,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private handleKeys(): void {
     if (Phaser.Input.Keyboard.JustDown(this.keys.esc)) {
       if (this.helpOpen) this.toggleHelp(false);
-      else if (this.placing !== null || this.targetingNova || this.targetingAttackMove || this.targetingRally) this.cancelModes();
+      else if (this.placing !== null || this.targetingAbility !== null || this.targetingAttackMove || this.targetingRally) this.cancelModes();
       else if (this.pausePanel) this.togglePause(false);
       else this.openPauseMenu();
     }
@@ -255,7 +244,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const wy = pointer.y + this.cam.scrollY;
 
     if (pointer.button === 2) {
-      if (this.placing !== null || this.targetingNova || this.targetingAttackMove || this.targetingRally) {
+      if (this.placing !== null || this.targetingAbility !== null || this.targetingAttackMove || this.targetingRally) {
         this.cancelModes();
         return;
       }
@@ -265,7 +254,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
     if (pointer.button === 0) {
       if (this.placing !== null) { this.tryPlace(wx, wy); return; }
-      if (this.targetingNova) { this.tryNova(wx, wy); return; }
+      if (this.targetingAbility !== null) { this.tryAbility(wx, wy); return; }
       if (this.targetingAttackMove) { this.confirmAttackMove(wx, wy); return; }
       if (this.targetingRally) { this.confirmRally(wx, wy); return; }
       this.dragging = true;
@@ -349,6 +338,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     for (const e of this.selected) e.selected = false;
     this.selected = list;
     for (const e of list) e.selected = true;
+    this.world.emit('select', { count: list.length });
   }
 
   private cleanSelection(): void {
@@ -359,10 +349,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     return this.selected.filter((e): e is Unit => e instanceof Unit);
   }
 
-  private selectedHero(): Unit | undefined {
-    return this.selected.find(
-      (e): e is Unit => e instanceof Unit && e.type === UnitType.Hero
-    );
+  /** first selected unit owning an ability (hero nova etc.) */
+  private selectedAbilityUnit(): Unit | undefined {
+    return this.selectedUnits().find(u => u.def.abilities.length > 0);
   }
 
   private onRightClick(wx: number, wy: number): void {
@@ -377,7 +366,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
 
     const units = this.selectedUnits();
-    const workers = units.filter(u => u.def.harvest);
+    const workers = units.filter(u => u.isWorker);
     if (workers.length) {
       const t = this.world.map.tileAtPixel(wx, wy);
       if (this.world.map.at(t.x, t.y) === Tile.Gold) {
@@ -394,17 +383,17 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   // ==========================================================
   // Building placement & targeted abilities
   // ==========================================================
-  private startPlacement(type: BuildingType): void {
-    if (!this.selected.some(e => e instanceof Unit && e.def.harvest)) {
+  private startPlacement(typeId: string): void {
+    if (!this.selected.some(e => e instanceof Unit && e.isWorker)) {
       this.showToast('Select a Worker first');
       return;
     }
     this.cancelModes();
-    this.placing = type;
-    this.ghost = this.add.image(0, 0, `bld_${type}_0`).setAlpha(0.6).setDepth(10001);
+    this.placing = typeId;
+    this.ghost = this.add.image(0, 0, `bld_${typeId}_0`).setAlpha(0.6).setDepth(10001);
     this.ghostBox = this.add.graphics().setDepth(10001);
     sfx.click();
-    this.showToast(`Choose a location for the ${BUILDING_DEFS[type].name} — workers must stand close to raise it (right-click cancels)`);
+    this.showToast(`Choose a location for the ${buildingDef(typeId).name} — workers must stand close to raise it (right-click cancels)`);
   }
 
   private updateGhost(): void {
@@ -412,7 +401,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const p = this.input.activePointer;
     const wx = p.x + this.cam.scrollX;
     const wy = p.y + this.cam.scrollY;
-    const size = BUILDING_DEFS[this.placing].size;
+    const size = buildingDef(this.placing).size;
     const tx = Phaser.Math.Clamp(Math.floor(wx / TILE) - Math.floor((size - 1) / 2), 0, MAP_W - size);
     const ty = Phaser.Math.Clamp(Math.floor(wy / TILE) - Math.floor((size - 1) / 2), 0, MAP_H - size);
     this.ghost.setPosition((tx + size / 2) * TILE, (ty + size / 2) * TILE);
@@ -425,17 +414,18 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private tryPlace(wx: number, wy: number): void {
     if (this.placing === null) return;
-    const size = BUILDING_DEFS[this.placing].size;
+    const size = buildingDef(this.placing).size;
     const tx = Phaser.Math.Clamp(Math.floor(wx / TILE) - Math.floor((size - 1) / 2), 0, MAP_W - size);
     const ty = Phaser.Math.Clamp(Math.floor(wy / TILE) - Math.floor((size - 1) / 2), 0, MAP_H - size);
-    const res = this.world.placeBuilding(this.placing, tx, ty, Team.Player);
+    const typeId = this.placing;
+    const res = this.world.placeBuilding(typeId, tx, ty, Team.Player);
     if (typeof res === 'string') {
       this.showToast(res);
     } else {
       // march the selected workers to the fresh site so construction starts
       const builders = this.selected.filter(
-        e => e instanceof Unit && e.def.harvest) as Unit[];
-      const name = BUILDING_DEFS[this.placing].name;
+        e => e instanceof Unit && e.isWorker) as Unit[];
+      const name = buildingDef(typeId).name;
       this.cancelModes();
       if (builders.length) this.world.commandMove(builders, res.x, res.y);
       this.showToast(builders.length
@@ -444,22 +434,34 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
   }
 
-  private startNova(): void {
-    const hero = this.selectedHero();
-    if (!hero) return;
-    if (hero.novaCooldown > 0) {
-      this.showToast('Twilight Nova is still recharging');
+  private startAbility(abilityId: string): void {
+    const unit = this.selectedAbilityUnit();
+    if (!unit) return;
+    const def = abilityDef(abilityId);
+    const cd = unit.abilityCooldowns[abilityId] ?? 0;
+    if (cd > 0) {
+      this.showToast(`${def.name} is still recharging`);
+      return;
+    }
+    if (def.mode === 'self') {
+      this.world.castAbility(unit, abilityId, unit.x, unit.y);
       return;
     }
     this.cancelModes();
-    this.targetingNova = true;
-    this.showToast('Click to unleash Twilight Nova — right-click to cancel');
+    this.targetingAbility = abilityId;
+    this.showToast(def.mode === 'point'
+      ? `Click to unleash ${def.name} — right-click to cancel`
+      : `Click a friendly unit to ${def.name} — right-click to cancel`);
   }
 
-  private tryNova(wx: number, wy: number): void {
-    const hero = this.selectedHero();
-    if (hero) this.world.castNova(hero, wx, wy);
-    this.targetingNova = false;
+  private tryAbility(wx: number, wy: number): void {
+    const abilityId = this.targetingAbility;
+    const unit = this.selectedAbilityUnit();
+    this.targetingAbility = null;
+    if (!abilityId || !unit) return;
+    if (!this.world.castAbility(unit, abilityId, wx, wy)) {
+      this.showToast(`${abilityDef(abilityId).name} needs a valid target`);
+    }
   }
 
   private startAttackMove(): void {
@@ -480,7 +482,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.placing = null;
     if (this.ghost) { this.ghost.destroy(); this.ghost = null; }
     if (this.ghostBox) { this.ghostBox.destroy(); this.ghostBox = null; }
-    this.targetingNova = false;
+    this.targetingAbility = null;
     this.targetingAttackMove = false;
     this.targetingRally = false;
   }
@@ -550,34 +552,31 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.pausePanel = objs;
   }
 
-  /** Load Game: rebuild the skirmish from the stored save. */
+  /** Load Game: rebuild the match from the stored save. */
   private loadSaved(): void {
-    const raw = localStorage.getItem(SAVE_KEY);
-    if (!raw) { this.showToast('No saved game found.'); return; }
-    try {
-      this.scene.restart({ save: JSON.parse(raw) as SaveGame });
-    } catch {
-      this.showToast('Save file is corrupted.');
-    }
+    const save = readSave();
+    if (!save) { this.showToast('No valid saved game found.'); return; }
+    this.scene.restart({ save });
   }
 
   private saveGame(): void {
     const w = this.world;
     const save: SaveGame = {
-      v: 1,
+      v: 2,
       seed: this.worldSeed,
       time: w.time,
       day: w.dayNight.t,
       gold: [w.gold[0], w.gold[1]],
       moon: [w.moon[0], w.moon[1]],
       cam: [this.cam.scrollX, this.cam.scrollY],
+      upgrades: [[...w.upgrades[0]], [...w.upgrades[1]]],
       units: w.units.filter(u => u.alive).map(u => ({
-        t: u.type, m: u.team, x: u.x, y: u.y, hp: u.hp
+        id: u.typeId, m: u.team, x: u.x, y: u.y, hp: u.hp, xp: u.xp
       })),
       buildings: w.buildings.filter(b => b.alive).map(b => ({
-        t: b.type, m: b.team, tx: b.tx, ty: b.ty, hp: b.hp,
+        id: b.typeId, m: b.team, tx: b.tx, ty: b.ty, hp: b.hp,
         uc: b.underConstruction, cp: b.constructProgress,
-        q: b.queue.slice(), tp: b.trainProgress, r: b.rally
+        q: b.queue.slice(), tp: b.trainProgress, r: b.rally, res: b.research
       }))
     };
     try {
@@ -593,28 +592,38 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     w.gold[1] = s.gold[1];
     w.moon[0] = s.moon[0];
     w.moon[1] = s.moon[1];
+    w.upgrades[0] = new Set(s.upgrades[0]);
+    w.upgrades[1] = new Set(s.upgrades[1]);
     for (const us of s.units) {
-      const u = w.createUnit(us.t, us.m, us.x, us.y);
+      const u = w.createUnit(us.id, us.m as Team, us.x, us.y);
       u.hp = us.hp;
+      u.xp = us.xp;
     }
     for (const bs of s.buildings) {
-      const b = new Building(w, bs.t, bs.m, bs.tx, bs.ty, !bs.uc);
+      const b = new Building(w, bs.id, bs.m as Team, bs.tx, bs.ty, !bs.uc);
       b.hp = bs.hp;
       b.constructProgress = bs.cp;
       b.queue = bs.q;
       b.trainProgress = bs.tp;
       b.rally = bs.r;
+      b.research = bs.res ?? null;
     }
     w.playerKeep = w.buildings.find(b => b.alive && b.team === Team.Player &&
-      b.type === BuildingType.Keep && !b.underConstruction) ?? null;
+      b.def.isKeep && !b.underConstruction) ?? null;
     w.enemyKeep = w.buildings.find(b => b.alive && b.team === Team.Enemy &&
-      b.type === BuildingType.Keep && !b.underConstruction) ?? null;
+      b.def.isKeep && !b.underConstruction) ?? null;
     this.cam.scrollX = s.cam[0];
     this.cam.scrollY = s.cam[1];
   }
 
-  private tryTrain(b: Building, type: UnitType): void {
-    const err = this.world.queueUnit(b, type);
+  private tryTrain(b: Building, typeId: string): void {
+    const err = this.world.queueUnit(b, typeId);
+    if (err) this.showToast(err);
+    else sfx.click();
+  }
+
+  private tryResearch(b: Building, id: string): void {
+    const err = this.world.startResearch(b, id);
     if (err) this.showToast(err);
     else sfx.click();
   }
@@ -706,7 +715,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
             g.fillCircle(e.x, by - 3, 2);
           }
         } else if (b.queue.length > 0) {
-          const def = UNIT_DEFS[b.queue[0]];
+          const def = unitDef(b.queue[0]);
           drawBar(e.x, e.y - (b.def.size * TILE) / 2 - 16, 44,
             Math.min(1, b.trainProgress / def.trainTime), 0x7fd0d8);
           // queue pips: one marker per queued unit, current one highlighted
@@ -720,6 +729,12 @@ export class GameScene extends Phaser.Scene implements WorldHost {
             g.fillRect(px - 3, py - 3, 7, 7);
           }
         }
+        if (b.research) {
+          // research runs beside training: brass bar above the queue pips
+          const ry = e.y - (b.def.size * TILE) / 2 - (b.queue.length > 0 ? 40 : 16);
+          drawBar(e.x, ry, 44,
+            Math.min(1, b.research.progress / b.research.time), 0xc9a227);
+        }
         if (b.rally) {
           g.lineStyle(2, 0xe8e0cc, 0.9);
           g.lineBetween(b.rally.x, b.rally.y, b.rally.x, b.rally.y - 20);
@@ -731,6 +746,19 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         }
       } else {
         const u = e as Unit;
+        const rank = u.rank();
+        if (rank) {
+          // veterancy pips: one chevron square per rank above the health bar
+          const n = rank.rank;
+          const py = e.y - e.radius - 17;
+          for (let i = 0; i < n; i++) {
+            const cx = e.x - (n - 1) * 3 + i * 6 - 2;
+            g.fillStyle(0x1a1410, 0.8);
+            g.fillRect(cx - 1, py - 1, 5, 5);
+            g.fillStyle(i === n - 1 ? 0xf0c25a : 0xe8e0cc, 1);
+            g.fillRect(cx, py, 3, 3);
+          }
+        }
         if (u.carry > 0) {
           g.fillStyle(0xf0c25a, 1);
           g.fillCircle(e.x + e.radius, e.y - e.radius, 3);
@@ -748,9 +776,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const p = this.input.activePointer;
     const wx = p.x + this.cam.scrollX;
     const wy = p.y + this.cam.scrollY;
-    if (this.targetingNova) {
+    if (this.targetingAbility) {
+      const ab = abilityDef(this.targetingAbility);
       this.targetG.lineStyle(2, 0x7fd0d8, 0.9);
-      this.targetG.strokeCircle(wx, wy, NOVA_RADIUS);
+      this.targetG.strokeCircle(wx, wy, ab.range ?? 80);
     } else if (this.targetingAttackMove) {
       this.targetG.lineStyle(2, 0xf0c25a, 0.9);
       this.targetG.strokeCircle(wx, wy, 14);
@@ -889,41 +918,57 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (e.kind === 'building') {
       const b = e as Building;
       this.selName.setText(b.def.name + (b.underConstruction ? ' (rising…)' : ''));
+      const techs = this.world.upgradesFor(b.team)
+        .filter(up => b.def.researches.includes(up.id))
+        .map(up => up.name);
       this.selInfo.setText(
         `HP ${Math.ceil(b.hp)}/${b.maxHp}` +
         (b.underConstruction
           ? `\n${b.buildersHere > 0 ? `Workers on site: ${b.buildersHere}` : 'Needs workers on site!'}`
           : '') +
+        (b.research
+          ? `\nResearching ${b.research.id === '__tier' ? 'tier upgrade' : upgradeDef(b.research.id).name} ` +
+            `${Math.ceil(b.research.progress)}/${b.research.time}s`
+          : '') +
         (b.queue.length ? `\nQueue: ${b.queue.length}` : '') +
-        (b.rally ? '\nRally set' : '')
+        (b.rally ? '\nRally set' : '') +
+        (techs.length ? `\nTechs: ${techs.join(', ')}` : '')
       );
     } else {
       const u = e as Unit;
+      const rank = u.rank();
       this.selName.setText(sel.length > 1 ? `${sel.length} ${u.def.name}s` : u.def.name);
       this.selInfo.setText(
         `HP ${Math.ceil(u.hp)}/${u.maxHp}` +
-        (u.def.harvest
+        (rank ? `\n${rank.name} — ${u.xp} xp` : '') +
+        (u.isWorker
           ? `\n${u.harvestPhase === 'mining' ? 'Mining gold'
             : u.harvestPhase === 'toDrop' ? 'Hauling to drop-off'
             : u.harvestPhase === 'toMine' ? 'Heading to gold' : 'Idle'}`
           : '') +
         (u.carry ? `\nCarrying ${u.carry}g` : '') +
-        (u.type === UnitType.Hero && u.novaCooldown > 0
-          ? `\nNova: ${Math.ceil(u.novaCooldown)}s` : '')
+        u.def.abilities.map(a => {
+          const cd = u.abilityCooldowns[a] ?? 0;
+          return `\n${abilityDef(a).name}: ${cd > 0 ? `${Math.ceil(cd)}s` : 'ready'}`;
+        }).join('')
       );
     }
   }
 
   private refreshCommandCard(): void {
     const sel = this.selected;
-    const parts: string[] = sel.map(e => `${e.kind}${e.id}`);
     const building = sel.find(e => e.kind === 'building') as Building | undefined;
+    const parts: string[] = sel.map(e => `${e.kind}${e.id}`);
     if (building) {
-      parts.push(`b${building.type}`, `q${building.queue.length}`,
-        building.underConstruction ? 'c' : 'f');
+      parts.push(`b${building.typeId}`, `q${building.queue.length}`,
+        building.underConstruction ? 'c' : 'f',
+        building.research ? `r${building.research.id}${Math.ceil(building.research.progress)}` : '');
     }
-    const hero = this.selectedHero();
-    if (hero) parts.push(`n${Math.ceil(Math.max(0, hero.novaCooldown))}`);
+    for (const u of this.selectedUnits()) {
+      for (const a of u.def.abilities) {
+        parts.push(`a${u.id}${a}${Math.ceil(Math.max(0, u.abilityCooldowns[a] ?? 0))}`);
+      }
+    }
     parts.push(this.world.dayNight.isNight ? 'N' : 'D');
     const sig = parts.join('|');
     if (sig === this.cmdSig) return;
@@ -932,45 +977,105 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     for (const o of this.cmdButtons) o.destroy();
     this.cmdButtons = [];
 
-    let idx = 0;
-    const add = (icon: string, label: string, cost: string, cb: () => void, dim = false): void => {
-      if (idx >= 8) return;
-      const col = idx % 4;
-      const row = Math.floor(idx / 4);
-      idx++;
-      this.makeButton(CMD_X + col * 62, CMD_Y + row * 64, icon, label, cost, cb, dim);
-    };
+    interface Cell {
+      icon: string; label: string; cost: string; dim: boolean; run: () => void;
+    }
+    const cells: Cell[] = [];
+    const gold = this.world.gold[Team.Player];
+    const moon = this.world.moon[Team.Player];
 
     if (building) {
       for (const t of building.def.trains) {
-        if (t === UnitType.NightShade && !this.world.dayNight.isNight) continue;
-        const def = UNIT_DEFS[t];
-        const affordable = this.world.gold[Team.Player] >= def.costGold &&
-          this.world.moon[Team.Player] >= def.costMoon;
-        add(
-          `unit_${t}_0`, def.name,
-          `${def.costGold}g${def.costMoon ? `+${def.costMoon}m` : ''}`,
-          () => this.tryTrain(building, t),
-          !affordable || building.underConstruction
-        );
+        const def = unitDef(t);
+        const nightLocked = def.nightOnly && !this.world.dayNight.isNight;
+        const missing = def.requires?.find(r => !this.world.requirementMet(building.team, r));
+        const affordable = gold >= def.cost.gold && moon >= def.cost.moon;
+        const cost = nightLocked ? 'night only' : missing
+          ? `needs ${this.world.requirementName(missing)}` : `${def.cost.gold}g` +
+          (def.cost.moon ? `+${def.cost.moon}m` : '');
+        cells.push({
+          icon: `unit_${t}_0`, label: def.name, cost,
+          dim: nightLocked || !!missing || !affordable || building.underConstruction,
+          run: () => this.tryTrain(building, t)
+        });
       }
-      add('cmd_rally', 'Rally', '', () => this.startRally());
+      for (const r of building.def.researches) {
+        if (this.world.hasUpgrade(building.team, r)) continue;
+        const def = upgradeDef(r);
+        const missing = def.requires.find(q => !this.world.requirementMet(building.team, q));
+        const affordable = gold >= def.cost.gold && moon >= def.cost.moon;
+        cells.push({
+          icon: `icon_${r}`, label: def.name,
+          cost: missing ? `needs ${this.world.requirementName(missing)}`
+            : `${def.cost.gold}g` + (def.cost.moon ? `+${def.cost.moon}m` : ''),
+          dim: !!missing || !affordable || !!building.research || building.underConstruction,
+          run: () => this.tryResearch(building, r)
+        });
+      }
+      const tier = building.def.upgradesTo;
+      if (tier) {
+        const affordable = gold >= tier.cost.gold && moon >= tier.cost.moon;
+        cells.push({
+          icon: `cmd_${tier.to}`, label: 'Upgrade',
+          cost: `${tier.cost.gold}g` + (tier.cost.moon ? `+${tier.cost.moon}m` : ''),
+          dim: !affordable || !!building.research || building.underConstruction,
+          run: () => this.tryResearch(building, '__tier')
+        });
+      }
+      cells.push({ icon: 'cmd_rally', label: 'Rally', cost: '', dim: false, run: () => this.startRally() });
     } else if (sel.length) {
-      if (hero) {
-        const cd = hero.novaCooldown > 0 ? `${Math.ceil(hero.novaCooldown)}s` : 'ready';
-        add('icon_nova', 'Twilight Nova', cd, () => this.startNova(), hero.novaCooldown > 0);
+      for (const u of this.selectedUnits()) {
+        for (const a of u.def.abilities) {
+          const def = abilityDef(a);
+          const cd = u.abilityCooldowns[a] ?? 0;
+          cells.push({
+            icon: `icon_${a}`, label: def.name,
+            cost: cd > 0 ? `${Math.ceil(cd)}s` : 'ready',
+            dim: cd > 0, run: () => this.startAbility(a)
+          });
+        }
       }
       const units = this.selectedUnits();
-      if (units.some(u => u.def.harvest)) {
-        add('cmd_barracks', 'Barracks', '250g', () => this.startPlacement(BuildingType.Barracks));
-        add('cmd_range', 'Range', '300g', () => this.startPlacement(BuildingType.Range));
-        add('cmd_tower', 'Tower', '220g', () => this.startPlacement(BuildingType.Tower));
-        add('cmd_keep', 'Keep', '500g', () => this.startPlacement(BuildingType.Keep));
+      if (units.some(u => u.isWorker)) {
+        for (const bid of buildingIds()) {
+          const bd = buildingDef(bid);
+          if (bd.faction !== 'both' && bd.faction !== this.world.playerFaction) continue;
+          if (!bd.raisedBy.includes('worker')) continue;
+          if (this.world.rules.buildings && !this.world.rules.buildings.includes(bid)) continue;
+          const affordable = gold >= bd.cost.gold;
+          cells.push({
+            icon: `cmd_${bid}`, label: bd.name, cost: `${bd.cost.gold}g`,
+            dim: !affordable, run: () => this.startPlacement(bid)
+          });
+        }
       }
-      if (units.some(u => !u.def.harvest)) {
-        add('icon_attackmove', 'Attack-Move', '', () => this.startAttackMove());
+      if (units.some(u => !u.isWorker)) {
+        cells.push({ icon: 'icon_attackmove', label: 'Attack-Move', cost: '', dim: false, run: () => this.startAttackMove() });
       }
-      add('icon_stop', 'Stop', '', () => this.world.commandStop(units));
+      cells.push({ icon: 'icon_stop', label: 'Stop', cost: '', dim: false, run: () => this.world.commandStop(units) });
+    }
+
+    // paginate when the roster outgrows the 8x2 grid; the indicator cycles pages
+    const PER_PAGE = 16;
+    const pages = Math.max(1, Math.ceil(cells.length / PER_PAGE));
+    if (this.cmdPage >= pages) this.cmdPage = 0;
+    const slice = cells.slice(this.cmdPage * PER_PAGE, (this.cmdPage + 1) * PER_PAGE);
+    slice.forEach((cell, i) => {
+      const col = i % 8;
+      const row = Math.floor(i / 8);
+      this.makeButton(CMD_X + col * 62, CMD_Y + row * 64, cell.icon, cell.label, cell.cost, cell.run, cell.dim);
+    });
+    if (pages > 1) {
+      const px = CMD_X + 8 * 62 + 8;
+      const rect = woodButton(this, px + 24, CMD_Y + 30, 48, 44, 20002);
+      const txt = this.add.text(px + 24, CMD_Y + 30, `PAGE\n${this.cmdPage + 1}/${pages}`, {
+        fontFamily: BODY_FONT, fontSize: '10px', color: '#f0e6d2', align: 'center'
+      }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
+      rect.on('pointerdown', () => {
+        this.cmdPage = (this.cmdPage + 1) % pages;
+        this.cmdSig = '';
+      });
+      this.cmdButtons.push(rect, txt);
     }
   }
 

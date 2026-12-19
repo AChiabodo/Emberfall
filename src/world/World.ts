@@ -8,10 +8,14 @@ import { Projectile } from '../entities/Projectile';
 import { Entity } from '../entities/Entity';
 import {
   TILE, WORLD_W, WORLD_H, SPAWNS, Team, Tile,
-  UnitType, BuildingType, UNIT_DEFS, BUILDING_DEFS,
-  START_GOLD, MOON_CAP, QUEUE_LIMIT,
-  NOVA_DAMAGE, NOVA_RADIUS, NOVA_COOLDOWN
+  START_GOLD, MOON_CAP, MOON_INTERVAL, QUEUE_LIMIT
 } from '../config';
+import {
+  buildingDef, unitDef, upgradeDef, abilityDef, factionDef,
+  UNITS, BUILDINGS, UPGRADES,
+  ABILITY_EFFECTS, KILL_XP, RAZE_XP, moonInterval as intervalFor, moonIncomeOf,
+  type UpgradeDef
+} from '../data';
 import { sfx } from '../utils/audio';
 import { buildTerrainTexture } from '../textures';
 
@@ -20,6 +24,28 @@ export interface WorldHost {
   spark(x: number, y: number, tint?: number): void;
   showToast(msg: string): void;
   notifyAttack(): void;
+}
+
+/** Typed event bus: the campaign runner subscribes instead of polling. */
+export interface WorldEventMap {
+  'unit-spawned': { unit: Unit };
+  'unit-died': { unit: Unit; by: Entity | null };
+  'kill': { killer: Unit | null; victim: Entity };
+  'building-placed': { building: Building };
+  'building-completed': { building: Building };
+  'building-razed': { building: Building; by: Entity | null };
+  'deposit': { unit: Unit; amount: number };
+  'research-done': { team: Team; id: string };
+  'night': undefined;
+  'dawn': undefined;
+  'select': { count: number };
+  'rank-up': { unit: Unit; rank: number };
+}
+
+/** Mission rules that narrow what a match may build/train. */
+export interface WorldRules {
+  buildings: string[] | null;
+  units: string[] | null;
 }
 
 export class World {
@@ -39,14 +65,22 @@ export class World {
   fogDirty = true;
   playerKeep: Building | null = null;
   enemyKeep: Building | null = null;
+  playerFaction = 'ash';
+  enemyFaction = 'coven';
+  rules: WorldRules = { buildings: null, units: null };
+  upgrades: [Set<string>, Set<string>] = [new Set(), new Set()];
 
   private fogTimer = 0;
   private victoryTimer = 0;
   private wasNight = false;
+  private listeners = new Map<string, Array<(p: unknown) => void>>();
 
-  constructor(scene: Phaser.Scene, host: WorldHost, seed: number, skipSpawn = false) {
+  constructor(scene: Phaser.Scene, host: WorldHost, seed: number, skipSpawn = false,
+    playerFaction = 'ash', enemyFaction = 'coven') {
     this.scene = scene;
     this.host = host;
+    this.playerFaction = playerFaction;
+    this.enemyFaction = enemyFaction;
     this.map = new TileMap();
     this.fog = new Fog();
     this.dayNight = new DayNight();
@@ -60,22 +94,58 @@ export class World {
   }
 
   // ----------------------------------------------------------
+  // Events & derived content
+  // ----------------------------------------------------------
+  on<K extends keyof WorldEventMap>(type: K, cb: (p: WorldEventMap[K]) => void): () => void {
+    const list = this.listeners.get(type) ?? [];
+    const wrapped = (p: unknown): void => cb(p as WorldEventMap[K]);
+    list.push(wrapped);
+    this.listeners.set(type, list);
+    return () => {
+      const cur = this.listeners.get(type) ?? [];
+      const i = cur.indexOf(wrapped);
+      if (i >= 0) cur.splice(i, 1);
+    };
+  }
+
+  emit<K extends keyof WorldEventMap>(type: K, payload: WorldEventMap[K]): void {
+    for (const cb of (this.listeners.get(type) ?? []).slice()) cb(payload);
+  }
+
+  factionOf(team: Team): string { return team === Team.Player ? this.playerFaction : this.enemyFaction; }
+
+  upgradesFor(team: Team): UpgradeDef[] {
+    const out: UpgradeDef[] = [];
+    for (const id of this.upgrades[team]) out.push(upgradeDef(id));
+    return out;
+  }
+
+  hasUpgrade(team: Team, id: string): boolean { return this.upgrades[team].has(id); }
+
+  moonInterval(team: Team): number {
+    return intervalFor(MOON_INTERVAL, moonIncomeOf(this.upgradesFor(team)));
+  }
+
+  // ----------------------------------------------------------
   // Setup
   // ----------------------------------------------------------
   private spawnTeam(team: Team): void {
     const s = SPAWNS[team];
-    const keep = new Building(this, BuildingType.Keep, team, s.x - 1, s.y - 1, true);
+    const keepId = factionDef(this.factionOf(team)).keepId;
+    const keep = new Building(this, keepId, team, s.x - 1, s.y - 1, true);
     if (team === Team.Player) this.playerKeep = keep;
     else this.enemyKeep = keep;
 
     const offsets = [[2, 0], [-2, 1], [0, 2]] as const;
     for (const [dx, dy] of offsets) {
-      this.createUnit(UnitType.Worker, team, (s.x + dx + 0.5) * TILE, (s.y + dy + 0.5) * TILE);
+      this.createUnit('worker', team, (s.x + dx + 0.5) * TILE, (s.y + dy + 0.5) * TILE);
     }
   }
 
-  createUnit(type: UnitType, team: Team, x: number, y: number): Unit {
-    return new Unit(this, type, team, x, y);
+  createUnit(typeId: string, team: Team, x: number, y: number): Unit {
+    const u = new Unit(this, typeId, team, x, y);
+    this.emit('unit-spawned', { unit: u });
+    return u;
   }
 
   // ----------------------------------------------------------
@@ -91,9 +161,11 @@ export class World {
       if (night) {
         this.host.showToast('Night falls — moonstone flows from your Keeps. Vision shrinks in the dark.');
         sfx.night();
+        this.emit('night', undefined);
       } else {
         this.host.showToast('Dawn breaks — the moonstone sleeps.');
         sfx.dawn();
+        this.emit('dawn', undefined);
       }
     }
 
@@ -185,7 +257,7 @@ export class World {
     if (this.winner !== null) return;
     for (const team of [Team.Player, Team.Enemy] as Team[]) {
       const hasBuilding = this.buildings.some(b => b.alive && b.team === team);
-      const hasWorker = this.units.some(u => u.alive && u.team === team && u.def.harvest);
+      const hasWorker = this.units.some(u => u.alive && u.team === team && u.isWorker);
       if (!hasBuilding && !hasWorker) {
         this.winner = team === Team.Player ? Team.Enemy : Team.Player;
         break;
@@ -198,8 +270,11 @@ export class World {
   // ----------------------------------------------------------
   unitsOf(team: Team): Unit[] { return this.units.filter(u => u.alive && u.team === team); }
   buildingsOf(team: Team): Building[] { return this.buildings.filter(b => b.alive && b.team === team); }
-  countUnits(team: Team, type: UnitType): number {
-    return this.units.filter(u => u.alive && u.team === team && u.type === type).length;
+  countUnits(team: Team, typeId: string): number {
+    return this.units.filter(u => u.alive && u.team === team && u.typeId === typeId).length;
+  }
+  countTag(team: Team, tag: string): number {
+    return this.units.filter(u => u.alive && u.team === team && u.def.tags.includes(tag)).length;
   }
 
   nearestDropoff(u: Unit): Building | null {
@@ -319,7 +394,7 @@ export class World {
 
   commandHarvest(workers: Unit[], tx: number, ty: number): void {
     for (const w of workers) {
-      if (!w.alive || !w.def.harvest) continue;
+      if (!w.alive || !w.isWorker) continue;
       w.orderHarvest(tx, ty);
     }
   }
@@ -336,6 +411,7 @@ export class World {
   deposit(u: Unit): void {
     this.gold[u.team] += u.carry;
     sfx.coin();
+    this.emit('deposit', { unit: u, amount: u.carry });
   }
 
   addMoon(team: Team, n: number): void {
@@ -343,28 +419,46 @@ export class World {
   }
 
   /** Returns an error message, or null on success. */
-  queueUnit(b: Building, type: UnitType): string | null {
+  queueUnit(b: Building, typeId: string): string | null {
     if (!b.alive) return 'That building has fallen';
     if (b.underConstruction) return 'The building is still under construction';
-    if (!b.def.trains.includes(type)) return 'Cannot train here';
+    if (!b.def.trains.includes(typeId)) return 'Cannot train here';
+    if (this.rules.units && !this.rules.units.includes(typeId)) return 'Banned by mission rules';
     if (b.queue.length >= QUEUE_LIMIT) return 'The queue is full';
-    if (type === UnitType.NightShade && !this.dayNight.isNight) {
-      return 'Nightshades can only be recruited at night';
+    const def = unitDef(typeId);
+    if (def.nightOnly && !this.dayNight.isNight) {
+      return `${def.name}s can only be recruited at night`;
     }
-    if (type === UnitType.Hero && this.countUnits(b.team, UnitType.Hero) > 0) {
-      return 'Your Warden has already answered the call';
+    if (def.tags.includes('hero') && this.countTag(b.team, 'hero') > 0) {
+      return 'Your hero has already answered the call';
     }
-    const def = UNIT_DEFS[type];
-    if (this.gold[b.team] < def.costGold) return 'Not enough gold';
-    if (this.moon[b.team] < def.costMoon) return 'Not enough moonstone';
-    this.gold[b.team] -= def.costGold;
-    this.moon[b.team] -= def.costMoon;
-    b.queue.push(type);
+    if (def.requires) {
+      for (const req of def.requires) {
+        if (!this.requirementMet(b.team, req)) return `Requires ${this.requirementName(req)}`;
+      }
+    }
+    if (this.gold[b.team] < def.cost.gold) return 'Not enough gold';
+    if (this.moon[b.team] < def.cost.moon) return 'Not enough moonstone';
+    this.gold[b.team] -= def.cost.gold;
+    this.moon[b.team] -= def.cost.moon;
+    b.queue.push(typeId);
     return null;
   }
 
-  canPlace(type: BuildingType, tx: number, ty: number): boolean {
-    const size = BUILDING_DEFS[type].size;
+  requirementMet(team: Team, req: string): boolean {
+    if (this.upgrades[team].has(req)) return true;
+    return this.buildings.some(b => b.alive && b.team === team && b.typeId === req);
+  }
+
+  requirementName(req: string): string {
+    if (req in UNITS) return UNITS[req].name;
+    if (req in BUILDINGS) return BUILDINGS[req].name;
+    if (req in UPGRADES) return UPGRADES[req].name;
+    return req;
+  }
+
+  canPlace(typeId: string, tx: number, ty: number): boolean {
+    const size = buildingDef(typeId).size;
     for (let y = ty; y < ty + size; y++) {
       for (let x = tx; x < tx + size; x++) {
         if (!this.map.inBounds(x, y)) return false;
@@ -383,32 +477,35 @@ export class World {
   }
 
   /** Returns the new Building, or an error message. */
-  placeBuilding(type: BuildingType, tx: number, ty: number, team: Team): Building | string {
-    if (!this.canPlace(type, tx, ty)) return 'Invalid location';
-    const def = BUILDING_DEFS[type];
-    if (this.gold[team] < def.costGold) return 'Not enough gold';
-    this.gold[team] -= def.costGold;
-    new Building(this, type, team, tx, ty, false);
+  placeBuilding(typeId: string, tx: number, ty: number, team: Team): Building | string {
+    const def = buildingDef(typeId);
+    if (def.faction !== 'both' && def.faction !== this.factionOf(team)) return 'Not of this house';
+    if (this.rules.buildings && !this.rules.buildings.includes(typeId)) return 'Banned by mission rules';
+    if (!this.canPlace(typeId, tx, ty)) return 'Invalid location';
+    if (this.gold[team] < def.cost.gold) return 'Not enough gold';
+    this.gold[team] -= def.cost.gold;
+    const b = new Building(this, typeId, team, tx, ty, false);
+    this.emit('building-placed', { building: b });
     sfx.build();
-    return this.buildings[this.buildings.length - 1];
+    return b;
   }
 
-  findFreeSpotNear(type: BuildingType, wx: number, wy: number): { x: number; y: number } | null {
-    const size = BUILDING_DEFS[type].size;
+  findFreeSpotNear(typeId: string, wx: number, wy: number): { x: number; y: number } | null {
+    const size = buildingDef(typeId).size;
     const cx = Math.floor(wx / TILE) - Math.floor(size / 2);
     const cy = Math.floor(wy / TILE) - Math.floor(size / 2);
     for (let r = 1; r <= 16; r++) {
       for (let dy = -r; dy <= r; dy++) {
         for (let dx = -r; dx <= r; dx++) {
           if (Math.max(Math.abs(dx), Math.abs(dy)) !== r) continue;
-          if (this.canPlace(type, cx + dx, cy + dy)) return { x: cx + dx, y: cy + dy };
+          if (this.canPlace(typeId, cx + dx, cy + dy)) return { x: cx + dx, y: cy + dy };
         }
       }
     }
     return null;
   }
 
-  spawnUnitFrom(b: Building, type: UnitType): Unit {
+  spawnUnitFrom(b: Building, typeId: string): Unit {
     const size = b.def.size;
     for (let r = 1; r <= 4; r++) {
       for (let yy = b.ty - r; yy <= b.ty + size - 1 + r; yy++) {
@@ -417,7 +514,7 @@ export class World {
             yy === b.ty - r || yy === b.ty + size - 1 + r;
           if (!edge) continue;
           if (this.map.canWalk(xx, yy)) {
-            const u = this.createUnit(type, b.team, (xx + 0.5) * TILE, (yy + 0.5) * TILE);
+            const u = this.createUnit(typeId, b.team, (xx + 0.5) * TILE, (yy + 0.5) * TILE);
             if (b.rally) u.orderMove(b.rally.x, b.rally.y);
             sfx.ready();
             return u;
@@ -425,7 +522,64 @@ export class World {
         }
       }
     }
-    return this.createUnit(type, b.team, b.x, b.y);
+    return this.createUnit(typeId, b.team, b.x, b.y);
+  }
+
+  // ----------------------------------------------------------
+  // Research & building tiers
+  // ----------------------------------------------------------
+  /** Begin an upgrade or tier-up research. Returns an error or null. */
+  startResearch(b: Building, id: string): string | null {
+    if (!b.alive || b.underConstruction) return 'The building is not ready';
+    if (b.research) return 'Already researching';
+    if (id === '__tier') {
+      const up = b.def.upgradesTo;
+      if (!up) return 'Cannot upgrade';
+      if (this.gold[b.team] < up.cost.gold || this.moon[b.team] < up.cost.moon) return 'Not enough resources';
+      this.gold[b.team] -= up.cost.gold;
+      this.moon[b.team] -= up.cost.moon;
+      b.research = { id: '__tier', time: up.time, progress: 0 };
+      return null;
+    }
+    const def = upgradeDef(id);
+    if (!b.def.researches.includes(id)) return 'Cannot research here';
+    if (this.hasUpgrade(b.team, id)) return 'Already researched';
+    if (def.faction !== 'both' && def.faction !== this.factionOf(b.team)) return 'Not of this house';
+    for (const req of def.requires) {
+      if (!this.requirementMet(b.team, req)) return `Requires ${this.requirementName(req)}`;
+    }
+    if (this.gold[b.team] < def.cost.gold || this.moon[b.team] < def.cost.moon) return 'Not enough resources';
+    this.gold[b.team] -= def.cost.gold;
+    this.moon[b.team] -= def.cost.moon;
+    b.research = { id, time: def.researchTime, progress: 0 };
+    return null;
+  }
+
+  completeResearch(b: Building, id: string): void {
+    if (id === '__tier') { this.tierUp(b); return; }
+    this.upgrades[b.team].add(id);
+    for (const u of this.unitsOf(b.team)) u.refreshMaxHp();
+    if (b.team === Team.Player) this.host.showToast(`${upgradeDef(id).name} researched`);
+    this.emit('research-done', { team: b.team, id });
+  }
+
+  /** Tier-up keeps position, queue, rally and health ratio. */
+  private tierUp(old: Building): void {
+    const up = old.def.upgradesTo;
+    if (!up) return;
+    const ratio = old.maxHp > 0 ? old.hp / old.maxHp : 1;
+    const nb = new Building(this, up.to, old.team, old.tx, old.ty, true);
+    nb.hp = Math.max(1, Math.floor(nb.maxHp * ratio));
+    nb.queue = old.queue.slice();
+    nb.rally = old.rally;
+    this.map.release(old.tx, old.ty, old.def.size);
+    old.alive = false;
+    old.sprite.destroy();
+    this.buildings = this.buildings.filter(x => x !== old);
+    if (old === this.playerKeep) this.playerKeep = null;
+    if (old === this.enemyKeep) this.enemyKeep = null;
+    if (old.team === Team.Player) this.host.showToast(`${nb.def.name} complete`);
+    this.emit('building-completed', { building: nb });
   }
 
   // ----------------------------------------------------------
@@ -435,38 +589,30 @@ export class World {
     this.projectiles.push(new Projectile(this, x, y, target, damage, team, source));
   }
 
-  castNova(hero: Unit, wx: number, wy: number): boolean {
-    if (!hero.alive || hero.novaCooldown > 0) return false;
-    hero.novaCooldown = NOVA_COOLDOWN;
-
-    const ring = this.scene.add.image(wx, wy, 'fx_ring')
-      .setTint(0x9fe8ff).setDepth(9500).setScale(0.2).setAlpha(1);
-    this.scene.tweens.add({
-      targets: ring,
-      scale: NOVA_RADIUS / 42,
-      alpha: 0,
-      duration: 420,
-      ease: 'Cubic.easeOut',
-      onComplete: () => ring.destroy()
-    });
-    this.scene.cameras.main.shake(140, 0.005);
-
-    for (const u of this.units) {
-      if (!u.alive || u.team === hero.team) continue;
-      if (Phaser.Math.Distance.Between(wx, wy, u.x, u.y) <= NOVA_RADIUS) {
-        u.takeDamage(NOVA_DAMAGE);
-      }
-    }
-    sfx.boom();
+  /** Fire a unit's ability at a world point (point mode) or on self. */
+  castAbility(u: Unit, abilityId: string, wx: number, wy: number): boolean {
+    if (!u.alive) return false;
+    const def = abilityDef(abilityId);
+    if ((u.abilityCooldowns[abilityId] ?? 0) > 0) return false;
+    u.abilityCooldowns[abilityId] = def.cooldown;
+    const effect = ABILITY_EFFECTS[def.effect];
+    if (!effect) return false;
+    effect(this, u, wx, wy);
     return true;
   }
 
-  onEntityDeath(e: Entity): void {
-    if (e instanceof Building) {
+  onEntityDeath(e: Entity, by: Entity | null): void {
+    const victimUnit = e instanceof Unit ? e : null;
+    if (victimUnit) {
+      this.emit('unit-died', { unit: victimUnit, by });
+    } else if (e instanceof Building) {
       this.map.release(e.tx, e.ty, e.def.size);
       if (e === this.playerKeep) this.playerKeep = null;
       if (e === this.enemyKeep) this.enemyKeep = null;
+      this.emit('building-razed', { building: e, by });
     }
+    if (by instanceof Unit) by.addXp(e instanceof Building ? RAZE_XP : KILL_XP);
+    this.emit('kill', { killer: by instanceof Unit ? by : null, victim: e });
     // ghost effect, then remove the real sprite
     const key = e.sprite.texture.key;
     const ghost = this.scene.add.image(e.x, e.y, key).setDepth(e.y).setAlpha(0.8);
@@ -479,8 +625,8 @@ export class World {
     });
     e.sprite.destroy();
     this.host.spark(e.x, e.y);
-    if (e instanceof Unit && e.def.hero) {
-      this.host.showToast(e.team === Team.Player ? 'Your Warden has fallen!' : 'The enemy Warden has fallen!');
+    if (e instanceof Unit && e.def.tags.includes('hero')) {
+      this.host.showToast(e.team === Team.Player ? `Your ${e.def.name} has fallen!` : `The enemy ${e.def.name} has fallen!`);
     }
   }
 }

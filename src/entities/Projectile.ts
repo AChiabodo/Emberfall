@@ -45,7 +45,9 @@ export class Projectile {
     const d = Math.hypot(dx, dy);
     const step = 340 * dt;
     if (d <= step + 6) {
-      if (this.target.alive) this.target.takeDamage(this.damage);
+      if (this.target.alive) {
+        this.target.takeDamage(Math.max(1, this.damage - this.target.armorNow()), this.source);
+      }
       world.host.spark(this.tx, this.ty, this.team === Team.Player ? 0x9fd4ff : 0xffb0a4);
       this.destroy(world);
       return;

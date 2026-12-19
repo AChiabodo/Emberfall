@@ -1,5 +1,6 @@
 import * as Phaser from 'phaser';
-import { VIEW_W, VIEW_H, SAVE_KEY } from '../config';
+import { VIEW_W, VIEW_H } from '../config';
+import { readSave } from '../save';
 import { sfx } from '../utils/audio';
 import { DISPLAY_FONT, BODY_FONT, framePanel, woodButton } from '../art/ui';
 import { PAL } from '../art/palette';
@@ -19,7 +20,7 @@ export class MenuScene extends Phaser.Scene {
     }
 
     let hasSave = false;
-    try { hasSave = !!localStorage.getItem(SAVE_KEY); } catch { /* no storage */ }
+    try { hasSave = readSave() !== null; } catch { /* no storage */ }
 
     // vertical layout shifts down when a Continue button is present
     const beginY = hasSave ? 240 : 258;
@@ -62,9 +63,8 @@ export class MenuScene extends Phaser.Scene {
       cb.on('pointerdown', () => {
         sfx.resume();
         sfx.click();
-        let save: unknown = undefined;
-        try { save = JSON.parse(localStorage.getItem(SAVE_KEY) ?? ''); } catch { save = undefined; }
-        this.scene.start('Game', { save });
+        const save = readSave();
+        this.scene.start('Game', save ? { save } : {});
       });
     }
 

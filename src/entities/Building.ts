@@ -1,15 +1,18 @@
 import * as Phaser from 'phaser';
 import { Entity } from './Entity';
 import type { World } from '../world/World';
-import {
-  TILE, Team, BuildingType, BuildingDef, BUILDING_DEFS, UNIT_DEFS,
-  CONSTRUCT_TIME, MOON_INTERVAL
-} from '../config';
-import type { UnitType } from '../config';
+import { TILE, Team, CONSTRUCT_TIME } from '../config';
+import { unitDef, buildingDef, type BuildingDef, type UnitDef } from '../data';
+
+export interface ResearchJob {
+  id: string;        // upgrade id, or '__tier' for a building tier-up
+  time: number;      // total seconds
+  progress: number;  // seconds done
+}
 
 export class Building extends Entity {
   readonly kind = 'building' as const;
-  type: BuildingType;
+  typeId: string;
   def: BuildingDef;
   tx: number;
   ty: number;
@@ -17,16 +20,17 @@ export class Building extends Entity {
   underConstruction = true;
   constructProgress = 0;
   buildersHere = 0;
-  queue: UnitType[] = [];
+  queue: string[] = [];
   trainProgress = 0;
+  research: ResearchJob | null = null;
   rally: { x: number; y: number } | null = null;
   attackCooldown = 0;
   moonTimer = 0;
 
-  constructor(world: World, type: BuildingType, team: Team, tx: number, ty: number, completed: boolean) {
+  constructor(world: World, typeId: string, team: Team, tx: number, ty: number, completed: boolean) {
     super(world, team);
-    this.type = type;
-    this.def = BUILDING_DEFS[type];
+    this.typeId = typeId;
+    this.def = buildingDef(typeId);
     this.tx = tx;
     this.ty = ty;
     const size = this.def.size;
@@ -36,15 +40,15 @@ export class Building extends Entity {
     this.underConstruction = !completed;
     this.hp = completed ? this.def.hp : Math.floor(this.def.hp * 0.3);
     this.radius = size * TILE * 0.45;
-    this.sprite = world.scene.add.image(this.x, this.y, `bld_${type}_${team}`);
+    this.sprite = world.scene.add.image(this.x, this.y, `bld_${typeId}_${team}`);
     this.sprite.setDepth(this.y);
     world.map.claim(tx, ty, size, this.id);
     world.buildings.push(this);
   }
 
-  takeDamage(amount: number): void {
+  takeDamage(amount: number, by?: Entity | null): void {
     const wasAlive = this.alive;
-    super.takeDamage(amount);
+    super.takeDamage(amount, by);
     if (wasAlive && this.alive && this.team === Team.Player) {
       this.world.host.notifyAttack();
     }
@@ -60,7 +64,7 @@ export class Building extends Entity {
       const reach = (this.def.size * TILE) / 2 + TILE * 1.5;
       let n = 0;
       for (const u of world.units) {
-        if (u.alive && u.team === this.team && u.def.harvest &&
+        if (u.alive && u.team === this.team && u.isWorker &&
           Phaser.Math.Distance.Between(u.x, u.y, this.x, this.y) <= reach) n++;
       }
       this.buildersHere = n;
@@ -71,7 +75,7 @@ export class Building extends Entity {
         if (this.team === Team.Player) {
           world.host.showToast(`${this.def.name} completed`);
         }
-        if (this.type === BuildingType.Keep) {
+        if (this.def.isKeep) {
           // a rebuilt keep must become the team's keep reference again
           if (this.team === Team.Player) {
             if (!world.playerKeep || !world.playerKeep.alive) world.playerKeep = this;
@@ -79,6 +83,7 @@ export class Building extends Entity {
             world.enemyKeep = this;
           }
         }
+        world.emit('building-completed', { building: this });
       } else {
         this.hp = Math.max(1, Math.floor(this.maxHp * (0.3 + 0.7 * this.constructProgress)));
       }
@@ -86,16 +91,28 @@ export class Building extends Entity {
       this.buildersHere = 0;
     }
 
-    // Moonstone distillation (the night economy)
+    // Moonstone distillation (the night economy), sped up by moon-income techs
     if (this.def.moonAtNight && !this.underConstruction && world.dayNight.isNight) {
       this.moonTimer += dt;
-      if (this.moonTimer >= MOON_INTERVAL) {
+      if (this.moonTimer >= world.moonInterval(this.team)) {
         this.moonTimer = 0;
         world.addMoon(this.team, 1);
       }
     }
 
-    // Watchtower auto-attack
+    // Aura (e.g. moon well): slow mending of friendly tagged units nearby
+    const aura = this.def.aura;
+    if (aura && !this.underConstruction && (!aura.nightOnly || world.dayNight.isNight)) {
+      for (const u of world.units) {
+        if (!u.alive || u.team !== this.team || u.hp >= u.maxHp) continue;
+        if (!aura.tags.some(tag => u.def.tags.includes(tag))) continue;
+        if (Phaser.Math.Distance.Between(u.x, u.y, this.x, this.y) <= aura.radius) {
+          u.hp = Math.min(u.maxHp, u.hp + aura.heal * dt);
+        }
+      }
+    }
+
+    // Watchtower-style auto-attack
     if (this.def.attack && !this.underConstruction) {
       this.attackCooldown -= dt;
       if (this.attackCooldown <= 0) {
@@ -107,11 +124,22 @@ export class Building extends Entity {
       }
     }
 
+    // Research runs in its own slot beside the training queue
+    if (this.research) {
+      this.research.progress += dt;
+      if (this.research.progress >= this.research.time) {
+        const job = this.research;
+        this.research = null;
+        world.completeResearch(this, job.id);
+      }
+    }
+
     // Training queue
     if (this.queue.length > 0 && !this.underConstruction) {
       const type = this.queue[0];
-      this.trainProgress += dt * 1000;
-      if (this.trainProgress >= UNIT_DEFS[type].trainTime) {
+      this.trainProgress += dt;
+      const def: UnitDef = unitDef(type);
+      if (this.trainProgress >= def.trainTime) {
         this.trainProgress = 0;
         this.queue.shift();
         world.spawnUnitFrom(this, type);

@@ -27,7 +27,10 @@ export abstract class Entity {
   get tileX(): number { return Math.floor(this.x / TILE); }
   get tileY(): number { return Math.floor(this.y / TILE); }
 
-  takeDamage(amount: number): void {
+  /** flat damage reduction; units override via the stat pipeline */
+  armorNow(): number { return 0; }
+
+  takeDamage(amount: number, by?: Entity | null): void {
     if (!this.alive) return;
     this.hp -= amount;
     this.sprite.setTintFill(0xffffff);
@@ -37,7 +40,7 @@ export abstract class Entity {
     if (this.hp <= 0) {
       this.hp = 0;
       this.alive = false;
-      this.world.onEntityDeath(this);
+      this.world.onEntityDeath(this, by ?? null);
     }
   }
 }

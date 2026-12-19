@@ -1,11 +1,14 @@
 // ============================================================
 // Command-card icons, resource icons, faction emblems and FX,
 // all pixel-art at 16x16 (or 24x24 / FX sizes) baked x2.
-// Keys stay the same so scenes need no changes.
+// Icons follow the naming convention cmd_<buildingId>,
+// icon_<abilityId>, icon_<upgradeId>; texture gen iterates the
+// registries, so new content gets icons without edits here.
 // ============================================================
 import * as Phaser from 'phaser';
 import { Px } from './pixel';
 import { PAL, teamRamp, teamTrim } from './palette';
+import { buildingIds, abilityIds, upgradeIds } from '../data';
 
 function icon(scene: Phaser.Scene, key: string, draw: (px: Px) => void): void {
   const px = new Px(16, 16);
@@ -14,31 +17,14 @@ function icon(scene: Phaser.Scene, key: string, draw: (px: Px) => void): void {
   px.bake(scene, key, 2);
 }
 
-export function drawIcons(scene: Phaser.Scene): void {
-  icon(scene, 'cmd_barracks', px => {
-    px.tri(3, 8, 8, 2, 13, 8, PAL.roof.base);
-    px.rect(4, 8, 8, 6, PAL.timber.base);
-    px.rect(4, 8, 8, 1, PAL.timber.light);
-    px.rect(7, 10, 2, 4, PAL.timber.deep);
-    px.rect(5, 9, 2, 2, PAL.team0.base);
-  });
-  icon(scene, 'cmd_range', px => {
-    px.ellipse(8, 9, 5, 5, PAL.bone);
-    px.ellipse(8, 9, 3, 3, PAL.roof.base);
-    px.ellipse(8, 9, 1.5, 1.5, PAL.bone);
-    px.px(8, 9, PAL.gold.base);
-    px.line(9, 8, 14, 2, PAL.timber.base);
-    px.px(14, 2, PAL.steel.hi);
-  });
-  icon(scene, 'cmd_tower', px => {
-    px.rect(6, 5, 4, 9, PAL.stone.base);
-    px.rect(5, 3, 2, 2, PAL.stone.base);
-    px.rect(7, 3, 2, 2, PAL.stone.base);
-    px.rect(9, 3, 2, 2, PAL.stone.base);
-    px.rect(5, 5, 6, 1, PAL.stone.shadow);
-    px.rect(7, 8, 2, 3, PAL.rock.deep);
-  });
-  icon(scene, 'cmd_keep', px => {
+/** generic glyph so a missing drawer degrades instead of crashing boot */
+function missing(px: Px): void {
+  px.rect(5, 5, 6, 6, PAL.uiGoldDim);
+  px.rect(6, 6, 4, 4, PAL.uiPanelDeep);
+}
+
+const BUILDING_ICONS: Record<string, (px: Px) => void> = {
+  keep: px => {
     px.rect(4, 5, 3, 9, PAL.stone.base);
     px.rect(9, 5, 3, 9, PAL.stone.base);
     px.rect(3, 3, 2, 2, PAL.stone.base);
@@ -48,7 +34,55 @@ export function drawIcons(scene: Phaser.Scene): void {
     px.rect(6, 8, 4, 6, PAL.stone.shadow);
     px.rect(7, 10, 2, 4, PAL.timber.deep);
     px.tri(6, 7, 8, 4, 10, 7, PAL.roof.base);
-  });
+  },
+  barracks: px => {
+    px.tri(3, 8, 8, 2, 13, 8, PAL.roof.base);
+    px.rect(4, 8, 8, 6, PAL.timber.base);
+    px.rect(4, 8, 8, 1, PAL.timber.light);
+    px.rect(7, 10, 2, 4, PAL.timber.deep);
+    px.rect(5, 9, 2, 2, PAL.team0.base);
+  },
+  range: px => {
+    px.ellipse(8, 9, 5, 5, PAL.bone);
+    px.ellipse(8, 9, 3, 3, PAL.roof.base);
+    px.ellipse(8, 9, 1.5, 1.5, PAL.bone);
+    px.px(8, 9, PAL.gold.base);
+    px.line(9, 8, 14, 2, PAL.timber.base);
+    px.px(14, 2, PAL.steel.hi);
+  },
+  tower: px => {
+    px.rect(6, 5, 4, 9, PAL.stone.base);
+    px.rect(5, 3, 2, 2, PAL.stone.base);
+    px.rect(7, 3, 2, 2, PAL.stone.base);
+    px.rect(9, 3, 2, 2, PAL.stone.base);
+    px.rect(5, 5, 6, 1, PAL.stone.shadow);
+    px.rect(7, 8, 2, 3, PAL.rock.deep);
+  }
+};
+
+const ABILITY_ICONS: Record<string, (px: Px) => void> = {
+  nova: px => {
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      px.px(Math.round(8 + Math.cos(a) * 6), Math.round(8 + Math.sin(a) * 6), PAL.moon.light);
+    }
+    px.px(8, 4, PAL.moon.hi);
+    px.px(8, 12, PAL.moon.hi);
+    px.px(4, 8, PAL.moon.hi);
+    px.px(12, 8, PAL.moon.hi);
+    px.px(8, 8, PAL.moon.hi);
+  }
+};
+
+/** upgrade glyphs; filled as upgrades are added */
+const UPGRADE_ICONS: Record<string, (px: Px) => void> = {};
+
+export function drawIcons(scene: Phaser.Scene): void {
+  for (const id of buildingIds()) icon(scene, `cmd_${id}`, BUILDING_ICONS[id] ?? missing);
+  for (const id of abilityIds()) icon(scene, `icon_${id}`, ABILITY_ICONS[id] ?? missing);
+  for (const id of upgradeIds()) icon(scene, `icon_${id}`, UPGRADE_ICONS[id] ?? missing);
+
+  // fixed utility glyphs (resources, orders)
   icon(scene, 'icon_gold', px => {
     px.ellipse(8, 11, 5, 2, PAL.gold.shadow);
     px.ellipse(8, 9, 5, 2, PAL.gold.base);
@@ -82,17 +116,6 @@ export function drawIcons(scene: Phaser.Scene): void {
     px.px(5, 3, PAL.steel.hi);
     px.px(3, 13, PAL.gold.base);
     px.px(12, 13, PAL.gold.base);
-  });
-  icon(scene, 'icon_nova', px => {
-    for (let i = 0; i < 24; i++) {
-      const a = (i / 24) * Math.PI * 2;
-      px.px(Math.round(8 + Math.cos(a) * 6), Math.round(8 + Math.sin(a) * 6), PAL.moon.light);
-    }
-    px.px(8, 4, PAL.moon.hi);
-    px.px(8, 12, PAL.moon.hi);
-    px.px(4, 8, PAL.moon.hi);
-    px.px(12, 8, PAL.moon.hi);
-    px.px(8, 8, PAL.moon.hi);
   });
   icon(scene, 'cmd_rally', px => {
     px.line(5, 2, 5, 13, PAL.bone);

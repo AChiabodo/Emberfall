@@ -2,19 +2,10 @@
 // Building sprites, 3/4 top-down, authored at art resolution
 // (baked x2). Masonry blocks, roof-tile rows, timber framing and
 // team banners; warm lit windows read at night on their own.
-// Footprints must match BUILDING_DEFS[type].size * TILE.
+// Footprints must match the building def's size * TILE.
 // ============================================================
 import { Px } from './pixel';
 import { PAL, teamRamp, teamTrim } from './palette';
-import { BuildingType } from '../config';
-
-/** art-pixel canvas size per building (x2 = texture px) */
-export const BUILDING_ART_SIZES: Record<BuildingType, [number, number]> = {
-  [BuildingType.Keep]: [48, 48],
-  [BuildingType.Barracks]: [32, 32],
-  [BuildingType.Range]: [32, 32],
-  [BuildingType.Tower]: [16, 22]
-};
 
 /** staggered masonry courses over a solid stone block */
 function masonry(px: Px, x: number, y: number, w: number, h: number): void {
@@ -143,13 +134,14 @@ function drawTower(px: Px, team: number): void {
   px.outline();
 }
 
-const DRAWERS: Record<BuildingType, (px: Px, team: number) => void> = {
-  [BuildingType.Keep]: drawKeep,
-  [BuildingType.Barracks]: drawBarracks,
-  [BuildingType.Range]: drawRange,
-  [BuildingType.Tower]: drawTower
+/** drawer per building id; artSize lives on the def, footprint matches it */
+export const BUILDING_DRAWERS: Record<string, (px: Px, team: number) => void> = {
+  keep: drawKeep,
+  barracks: drawBarracks,
+  range: drawRange,
+  tower: drawTower
 };
 
-export function drawBuilding(px: Px, type: BuildingType, team: number): void {
-  DRAWERS[type](px, team);
+export function drawBuilding(px: Px, typeId: string, team: number): void {
+  BUILDING_DRAWERS[typeId](px, team);
 }

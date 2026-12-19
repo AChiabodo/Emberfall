@@ -8,7 +8,6 @@
 // ============================================================
 import { Px } from './pixel';
 import { PAL, teamRamp, teamTrim, type Ramp } from './palette';
-import { UnitType } from '../config';
 
 /** shared legs + boots: two toned legs, darker boot row */
 function legs(px: Px, cloth: Ramp): void {
@@ -177,14 +176,15 @@ function drawHero(px: Px, team: number): void {
   px.outline();
 }
 
-const DRAWERS: Record<UnitType, (px: Px, team: number) => void> = {
-  [UnitType.Worker]: drawWorker,
-  [UnitType.Guard]: drawGuard,
-  [UnitType.Archer]: drawArcher,
-  [UnitType.NightShade]: drawNightShade,
-  [UnitType.Hero]: drawHero
+/** drawer per unit id; texture gen iterates the registry, never an enum */
+export const UNIT_DRAWERS: Record<string, (px: Px, team: number) => void> = {
+  worker: drawWorker,
+  guard: drawGuard,
+  archer: drawArcher,
+  nightshade: drawNightShade,
+  warden: drawHero
 };
 
-export function drawUnit(px: Px, type: UnitType, team: number): void {
-  DRAWERS[type](px, team);
+export function drawUnit(px: Px, typeId: string, team: number): void {
+  UNIT_DRAWERS[typeId](px, team);
 }
