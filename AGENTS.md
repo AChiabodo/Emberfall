@@ -23,17 +23,20 @@ never when the code merely compiles.
 
 ## Layout
 
-- `src/config.ts` — enums, globals, `SAVE_KEY`/`CAMPAIGN_KEY`, view metrics. Balance numbers live
-  in `src/data/*`, not here.
+- `src/config.ts` — globals, `MAX_TEAMS`, `Team` (const + `type Team = number`), `SPAWNS`,
+  `SAVE_KEY`/`CAMPAIGN_KEY`/`AI_PREFS_KEY`, view metrics. Balance numbers live in `src/data/*`,
+  not here.
 - `src/data/` — `types.ts` (UnitDef/BuildingDef/UpgradeDef/AbilityDef/FactionDef, each with
   `role`/`notes`; optional `cardLabel` for command-cell labels; AbilityDef carries the ability
   numbers), `stats.ts` (rank curve + stat pipeline), `inspect.ts` (defs → panel rows and tooltip
   cards; `contentName`/`cellName`/`cellLabel` resolve display names; no Phaser/entity imports),
-  per-entity def files and `factions.ts` (AI profiles).
+  per-entity def files and `factions.ts` (AI profiles), `ai.ts` (difficulty/behaviour rows +
+  shared `AI_TUNING`), `matches.ts` (match rosters: slots + alliances).
   Registries in `index.ts` are the only lookup surface.
 - `src/campaign/` — `types.ts` (MissionDef), `runner.ts` (event-bus driven objective/trigger eval),
   `state.ts` (`CAMPAIGN_KEY` progress), `missions/` one data file per mission + `index.ts` registry.
-- `src/save.ts` — save schema v2 (string ids, seed + deltas) and validation.
+- `src/save.ts` — save schema v2 (string ids, seed + deltas, per-team `gold/moon/upgrades`,
+  optional `ai`/`setup`) and validation.
 - `src/ui/tooltip.ts` — the single hover-tooltip surface (spec in, panel out); every command card
   and resource chip feeds it.
 - `src/art/` — palette, pixel kit, unit/building/icon drawers keyed by content id, UI skin.
@@ -42,7 +45,9 @@ never when the code merely compiles.
 - `src/entities/` — `Entity` base; `Unit`, `Building`, `Projectile` own their own state and motion.
 - `src/world/` — `TileMap`, `Pathfinding`, `Fog`, `DayNight`; `World` mediates orders, combat,
   economy, spawns. Entities never reach across into each other; go through `World`.
-- `src/systems/AIController.ts` — enemy commander (economy, builds, waves, night raids).
+- `src/systems/AIController.ts` — thin commander orchestrator: ticks the layers in `ai/layers/`
+  (economy, build, research, production, military, abilities) over a shared `AIContext`
+  (`ai/context.ts`); `src/systems/aiPrefs.ts` persists the menu's difficulty/style choice.
 - `src/scenes/` — `BootScene`, `MenuScene`, `MissionSelectScene`, `GameScene`. `GameScene` owns input, camera, HUD,
   placement ghosts, pause menu, save/load.
 - `src/utils/` — seeded `rng`, WebAudio `audio` (sfx).
@@ -110,6 +115,28 @@ never when the code merely compiles.
   height; never restore fixed per-row increments or a hardcoded 1272.
 - **Modals are modal**: while the briefing or field manual is open, `P`/`SPACE` pause toggles and
   the ESC pause menu are inert and the sim does not tick; a loaded mission save skips the briefing.
+- **AI tuning lives in data**: every AI number (think interval, caps, wave size/cadence, reserves,
+  retreat/defence radii, harass cadence, ability thresholds, income multipliers) is a row in
+  `src/data/ai.ts`, `factions.ts`, `matches.ts` or `config.ts`. Layers never inline a tunable;
+  adding a difficulty/style/layer/roster is a data or file addition.
+- **AI layers are single-concern `AILayer`s over `AIContext`** and only issue public `World`
+  commands (`queueUnit`, `placeBuilding`, `startResearch`, `commandMove/AttackMove/Attack/Harvest`,
+  `castAbility`); they never mutate entities directly. `AIController` is a thin orchestrator.
+- **Construction proximity applies to every AI raise**: `ctx.raise` → `assignBuilders` marches the
+  nearest workers to the site, and the economy layer re-dispatches builders onto any stalled site.
+- **Team ids are numeric data**: hostility is `world.areEnemies(a, b)` / `isAllied(a, b)` over the
+  roster's alliances; per-team state is indexed by team (`gold/moon/upgrades/keeps`). Never use a
+  `!== Team.Enemy` two-team shortcut. Fog is computed for the human team (0) only; render/fog gating
+  keys off `areEnemies(0, team)`, not a team literal. Victory is coalition-based.
+- **AI save fields**: a duel save stores `ai: {difficulty, behaviour}`; a >2-team save stores the
+  full `setup`. Both go through `SaveGame` + `validateSave` (unknown ids reject the save); a legacy
+  save without either loads onto the default duel with the player's prefs.
+- **`GameScene.create()` resets `ais`/`ai`/AI option fields** (`scene.restart()` reuses the
+  instance). `gs.ai` is the first controller (eval compat), `gs.ais` all of them; `data.seed` and
+  `data.setup` are the deterministic eval hooks. `MenuScene` selectors read/write `AI_PREFS_KEY`
+  via `src/systems/aiPrefs.ts` (corrupt prefs degrade to defaults).
+- **Map stability**: `TileMap.generate(seed, 2)` is the frozen two-team path (byte-identical tiles)
+  so existing v2 saves reload onto the same terrain; only `teamCount > 2` takes the extra branch.
 
 ## Automating browser checks
 
@@ -117,8 +144,10 @@ never when the code merely compiles.
 - `window.__EMBERFALL__` is the Phaser game; `game.scene.getScene('Game')` is the GameScene.
   Eval helpers on it: `worldSeed`, `paused`, `placing`, `world.commandHarvest`, `commandMove`,
   `castNova`, `queueUnit`, `placeBuilding`, `findFreeSpotNear`, `clickSelect`, `setSelection`,
-  `togglePause`, `cancelModes`, plus the UI audit hooks `gs.hudLayout`, `gs.selectionLines()` and
-  `gs.tooltipState()`; `window.__EMBERFALL_DATA__` exposes the registries and `inspect.ts`.
+  `togglePause`, `cancelModes`, `gs.ais` (every commander) and `gs.ai.ctx` (one commander's
+  context/memory), plus the UI audit hooks `gs.hudLayout`, `gs.selectionLines()` and
+  `gs.tooltipState()`; launch deterministic matches with `game.scene.start('Game', { seed, setup })`;
+  `window.__EMBERFALL_DATA__` exposes the registries, `inspect.ts` and the AI/match accessors.
   Never screenshot at camera zoom ≠ 1: zoom scales scrollFactor-0 HUD objects with the camera.
 - The canvas is FIT-scaled (~0.868, x-offset ~114): scale mouse coordinates from game to screen.
 - Synthetic `KeyboardEvent`s carry `keyCode: 0` unless you `Object.defineProperty` the real code
