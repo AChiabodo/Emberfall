@@ -23,6 +23,8 @@ export interface Stats {
 export interface UnitDef {
   id: string;
   name: string;
+  /** short label for command-card cells when `name` does not fit */
+  cardLabel?: string;
   blurb: string;
   role: string;             // 1-3 word category, shown in panel/tooltip
   notes: string;            // one line on using or countering it
@@ -41,6 +43,8 @@ export interface UnitDef {
 export interface BuildingDef {
   id: string;
   name: string;
+  /** short label for command-card cells when `name` does not fit */
+  cardLabel?: string;
   blurb: string;
   role: string;             // 1-3 word category, shown in panel/tooltip
   notes: string;            // one line on using or countering it
@@ -84,6 +88,8 @@ export interface Effect {
 export interface UpgradeDef {
   id: string;
   name: string;
+  /** short label for command-card cells when `name` does not fit */
+  cardLabel?: string;
   blurb: string;
   faction: string;
   cost: Cost;

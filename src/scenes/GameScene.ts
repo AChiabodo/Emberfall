@@ -11,7 +11,7 @@ import {
 } from '../config';
 import {
   unitDef, buildingDef, abilityDef, upgradeDef, buildingIds,
-  unitCard, buildingCard, upgradeCard, abilityCard, costLine,
+  unitCard, buildingCard, upgradeCard, abilityCard, costLine, cellLabel, cellName,
   unitFacts, buildingFacts, type Fact
 } from '../data';
 import { Tooltip, type TooltipSpec } from '../ui/tooltip';
@@ -48,9 +48,9 @@ const HUD_LAYOUT = Object.freeze({
 }) as Record<string, { x0: number; y0: number; x1: number; y1: number }>;
 
 const CELL_W = 56;
-const CELL_H = 60;
+const CELL_H = 62;
 const PITCH_X = 62;
-const PITCH_Y = 64;
+const PITCH_Y = 62;
 const cellX = (i: number): number => HUD_LAYOUT.cmdGrid.x0 + CELL_W / 2 + i * PITCH_X;
 const cellY = (row: number): number => HUD_LAYOUT.cmdGrid.y0 + CELL_H / 2 + row * PITCH_Y;
 
@@ -491,6 +491,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private startPlacement(typeId: string): void {
     if (!this.selected.some(e => e instanceof Unit && e.isWorker)) {
       this.showToast('Select a Worker first');
+      return;
+    }
+    if (this.world.gold[Team.Player] < buildingDef(typeId).cost.gold) {
+      this.showToast('Not enough gold');
       return;
     }
     this.cancelModes();
@@ -1264,6 +1268,14 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       }
     }
     parts.push(this.world.dayNight.isNight ? 'N' : 'D');
+    // affordability, requirements and hero ownership: the card must rebuild
+    // the moment any of these change, not only when the selection does
+    parts.push(String(Math.floor(this.world.gold[Team.Player])),
+      String(Math.floor(this.world.moon[Team.Player])),
+      this.world.buildingsOf(Team.Player)
+        .map(b => `${b.typeId}${b.underConstruction ? '*' : ''}`).sort().join(','),
+      `${[...this.world.upgrades[0]].sort().join(',')}/${[...this.world.upgrades[1]].sort().join(',')}`,
+      String(this.world.countTag(Team.Player, 'hero')));
     const sig = parts.join('|');
     if (sig === this.cmdSig) return;
     this.cmdSig = sig;
@@ -1287,12 +1299,14 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         const missing = def.requires?.find(r => !this.world.requirementMet(building.team, r));
         const affordable = gold >= def.cost.gold && moon >= def.cost.moon;
         const cost = nightLocked ? 'Night only' : missing
-          ? `Needs ${this.world.requirementName(missing)}` : `${def.cost.gold}g` +
+          ? `Needs ${cellName(missing)}` : `${def.cost.gold}g` +
           (def.cost.moon ? `+${def.cost.moon}m` : '');
+        const heroOwned = def.tags.includes('hero') &&
+          this.world.countTag(Team.Player, 'hero') > 0;
         const card = unitCard(def);
         cells.push({
-          icon: `unit_${t}_0`, label: def.name, cost,
-          dim: nightLocked || !!missing || !affordable || building.underConstruction,
+          icon: `unit_${t}_0`, label: cellLabel(def), cost,
+          dim: nightLocked || !!missing || !affordable || building.underConstruction || heroOwned,
           run: () => this.tryTrain(building, t),
           spec: {
             title: card.title, subtitle: card.subtitle, body: card.body,
@@ -1302,6 +1316,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
               : missing ? `Needs ${this.world.requirementName(missing)}`
               : building.queue.length >= QUEUE_LIMIT ? 'Queue full'
               : building.underConstruction ? 'Still rising'
+              : heroOwned ? 'Hero already recruited'
               : moon < def.cost.moon ? 'Not enough moonstone'
               : gold < def.cost.gold ? 'Not enough gold' : undefined
           }
@@ -1314,8 +1329,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         const affordable = gold >= def.cost.gold && moon >= def.cost.moon;
         const ucard = upgradeCard(def);
         cells.push({
-          icon: `icon_${r}`, label: def.name,
-          cost: missing ? `Needs ${this.world.requirementName(missing)}`
+          icon: `icon_${r}`, label: cellLabel(def),
+          cost: missing ? `Needs ${cellName(missing)}`
             : building.research ? 'Researching'
             : `${def.cost.gold}g` + (def.cost.moon ? `+${def.cost.moon}m` : ''),
           dim: !!missing || !affordable || !!building.research || building.underConstruction,
@@ -1356,22 +1371,26 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         spec: { title: 'Rally', body: 'Click ground beside the hall: new units march there.' }
       });
     } else if (sel.length) {
+      // one cell per ability id, not per selected owner
+      const abilityIds = new Set<string>();
       for (const u of this.selectedUnits()) {
-        for (const a of u.def.abilities) {
-          const def = abilityDef(a);
-          const cd = u.abilityCooldowns[a] ?? 0;
-          const acard = abilityCard(def);
-          cells.push({
-            icon: `icon_${a}`, label: def.name,
-            cost: cd > 0 ? `${Math.ceil(cd)}s` : 'ready',
-            dim: cd > 0, run: () => this.startAbility(a),
-            spec: {
-              title: acard.title, body: acard.body,
-              facts: acard.facts.map(f => [f.label, f.value] as [string, string]),
-              warning: cd > 0 ? `Recharging: ${Math.ceil(cd)}s` : undefined
-            }
-          });
-        }
+        for (const a of u.def.abilities) abilityIds.add(a);
+      }
+      for (const a of abilityIds) {
+        const owner = this.selectedUnits().find(x => x.def.abilities.includes(a));
+        const def = abilityDef(a);
+        const cd = owner?.abilityCooldowns[a] ?? 0;
+        const acard = abilityCard(def);
+        cells.push({
+          icon: `icon_${a}`, label: def.name,
+          cost: cd > 0 ? `${Math.ceil(cd)}s` : 'ready',
+          dim: cd > 0, run: () => this.startAbility(a),
+          spec: {
+            title: acard.title, body: acard.body,
+            facts: acard.facts.map(f => [f.label, f.value] as [string, string]),
+            warning: cd > 0 ? `Recharging: ${Math.ceil(cd)}s` : undefined
+          }
+        });
       }
       const units = this.selectedUnits();
       if (units.some(u => u.isWorker)) {
@@ -1383,7 +1402,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
           const affordable = gold >= bd.cost.gold;
           const bcard = buildingCard(bd);
           cells.push({
-            icon: `cmd_${bid}`, label: bd.name, cost: `${bd.cost.gold}g`,
+            icon: `cmd_${bid}`, label: cellLabel(bd), cost: `${bd.cost.gold}g`,
             dim: !affordable, run: () => this.startPlacement(bid),
             spec: {
               title: bcard.title, subtitle: bcard.subtitle, body: bcard.body,
@@ -1396,7 +1415,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       }
       if (units.some(u => !u.isWorker)) {
         cells.push({
-          icon: 'icon_attackmove', label: 'Attack-Move', cost: '', dim: false,
+          icon: 'icon_attackmove', label: 'Atk-Move', cost: '', dim: false,
           run: () => this.startAttackMove(),
           spec: { title: 'Attack-Move', body: 'Click a destination; units engage enemies along the way.' }
         });
@@ -1448,15 +1467,19 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       slot.setTexture(dim ? 'ui_slot_dim' : 'ui_slot');
       this.tooltip?.hide();
     });
-    const icon = this.add.image(cx, cy - 16, iconKey).setScrollFactor(0).setDepth(20003);
+    const icon = this.add.image(cx, cy - 15, iconKey).setScrollFactor(0).setDepth(20003);
     if (dim) icon.setAlpha(0.45);
     const texSize = Math.max(icon.width, icon.height);
     icon.setScale(Math.min(1, 24 / texSize));
-    const labelT = this.add.text(cx, cy + 10, label, {
-      fontFamily: BODY_FONT, fontSize: '11px', color: UI_COLOR.text
+    // +4/+18 (not +3/+17): measured 10px label is 12px tall, so cy+3 leaves a
+    // 0px gap under the 24px icon; the acceptance needs >=1px between rows
+    const labelT = this.add.text(cx, cy + 4, label, {
+      fontFamily: BODY_FONT, fontSize: '10px', color: UI_COLOR.text
     }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
-    const costT = this.add.text(cx, cy + 23, cost, {
-      fontFamily: BODY_FONT, fontSize: '11px', color: dim ? UI_COLOR.muted : UI_COLOR.gold
+    // 9px: the widest cost strings ("Needs Forge", "Researching") only fit
+    // the 52px slot field at this size
+    const costT = this.add.text(cx, cy + 18, cost, {
+      fontFamily: BODY_FONT, fontSize: '9px', color: dim ? UI_COLOR.muted : UI_COLOR.gold
     }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
     this.fitText(labelT, CELL_W - 4);
     this.fitText(costT, CELL_W - 4);

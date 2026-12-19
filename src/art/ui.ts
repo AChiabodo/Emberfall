@@ -62,14 +62,14 @@ export function drawUiTextures(scene: Scene): void {
   button('ui_button', PAL.uiPanel, PAL.uiGoldDim, PAL.uiPanelDeep, false);
   button('ui_button_hover', PAL.uiPanelLight, PAL.uiGold, PAL.uiPanelDeep, true);
   button('ui_button_press', PAL.uiPanelDeep, PAL.uiGoldDim, PAL.uiPanel, false);
-  // command-cell slots: 28x30 art -> 56x60 px with corner nails
+  // command-cell slots: 28x31 art -> 56x62 px with corner nails
   const slot = (key: string, field: number, rim: number, nail: number): void => {
-    const px = new Px(28, 30);
-    px.rect(0, 0, 28, 30, rim);
-    px.rect(1, 1, 26, 28, PAL.uiPanelDeep);
-    px.rect(2, 2, 24, 26, field);
+    const px = new Px(28, 31);
+    px.rect(0, 0, 28, 31, rim);
+    px.rect(1, 1, 26, 29, PAL.uiPanelDeep);
+    px.rect(2, 2, 24, 27, field);
     px.rect(2, 2, 24, 1, PAL.uiPanelLight);
-    for (const [sx, sy] of [[1, 1], [25, 1], [1, 27], [25, 27]] as const) {
+    for (const [sx, sy] of [[1, 1], [25, 1], [1, 28], [25, 28]] as const) {
       px.rect(sx, sy, 2, 2, nail);
     }
     px.bake(scene, key, 2);

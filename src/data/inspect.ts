@@ -7,6 +7,9 @@
 import { TILE } from '../config';
 import type { UnitStats } from './stats';
 import { ABILITIES } from './abilities';
+import { UNITS } from './units';
+import { BUILDINGS } from './buildings';
+import { UPGRADES } from './upgrades';
 import type { AbilityDef, BuildingDef, Cost, Effect, UnitDef, UpgradeDef } from './types';
 
 export interface Fact {
@@ -20,6 +23,29 @@ export interface Card {
   body?: string;
   facts: Fact[];
   footer?: string;
+}
+
+/** command-cell label: the short label when set, else the full name */
+export function cellLabel(def: { name: string; cardLabel?: string }): string {
+  return def.cardLabel ?? def.name;
+}
+
+/** display name for any content id (falls back to the id for unknowns) */
+export function contentName(id: string): string {
+  if (id in UNITS) return UNITS[id].name;
+  if (id in BUILDINGS) return BUILDINGS[id].name;
+  if (id in UPGRADES) return UPGRADES[id].name;
+  if (id in ABILITIES) return ABILITIES[id].name;
+  return id;
+}
+
+/** command-cell-width display name: the short label when set */
+export function cellName(id: string): string {
+  if (id in UNITS) return cellLabel(UNITS[id]);
+  if (id in BUILDINGS) return cellLabel(BUILDINGS[id]);
+  if (id in UPGRADES) return cellLabel(UPGRADES[id]);
+  if (id in ABILITIES) return ABILITIES[id].name;
+  return id;
 }
 
 /** `130g`, `90g+25m`, `free` */
