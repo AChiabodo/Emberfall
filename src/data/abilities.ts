@@ -31,6 +31,7 @@ export const ABILITIES: Record<string, AbilityDef> = {
   nightshroud: {
     id: 'nightshroud', name: 'Night Shroud',
     blurb: 'Wrap the Hexmother in shadow: faster and wider-eyed for 12s.',
-    icon: 'icon_nightshroud', cooldown: 30, mode: 'self', duration: 12, effect: 'shroud-buff'
+    icon: 'icon_nightshroud', cooldown: 30, mode: 'self', duration: 12,
+    buff: { speedMul: 1.3, sightFlat: 2 }, effect: 'shroud-buff'
   }
 };

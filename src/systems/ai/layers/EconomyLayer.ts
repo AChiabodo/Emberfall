@@ -1,7 +1,8 @@
 // ============================================================
 // Economy layer: keeps the worker curve on target, sends idle
 // workers to gold, and re-dispatches builders onto any stalled
-// site. Worker id is resolved by the harvest tag, never a literal.
+// site. Worker identity comes from the harvest tag (Unit.isWorker),
+// never a literal id; the trainable worker id is found via that tag.
 // ============================================================
 import { unitDef, AI_TUNING } from '../../../data';
 import type { AIContext, AILayer } from '../types';

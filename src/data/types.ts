@@ -115,6 +115,8 @@ export interface AbilityDef {
   damage?: number;          // point-blast damage
   heal?: number;            // unit-mode heal amount
   duration?: number;        // seconds, self mode
+  /** self-mode stat buff numbers (e.g. Night Shroud); read by the effect and cards */
+  buff?: { speedMul: number; sightFlat: number };
   auto?: 'wounded-ally';    // support casters fire it on their own
   /** unit-mode: the picked target must be below max hp (heals); engine reads this, never the effect id */
   requiresWounded?: boolean;
@@ -134,7 +136,6 @@ export interface AiProfile {
   /** gold held back so the hero never empties the war chest */
   heroReserve: number;
   researchOrder: string[];
-  aggression: number;       // wave size multiplier
   passiveUntil: number;     // no army/waves before this sim time
 }
 

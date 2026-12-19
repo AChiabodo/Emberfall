@@ -30,21 +30,23 @@ export function cellLabel(def: { name: string; cardLabel?: string }): string {
   return def.cardLabel ?? def.name;
 }
 
+const hasOwn = (o: object, k: string): boolean => Object.prototype.hasOwnProperty.call(o, k);
+
 /** display name for any content id (falls back to the id for unknowns) */
 export function contentName(id: string): string {
-  if (id in UNITS) return UNITS[id].name;
-  if (id in BUILDINGS) return BUILDINGS[id].name;
-  if (id in UPGRADES) return UPGRADES[id].name;
-  if (id in ABILITIES) return ABILITIES[id].name;
+  if (hasOwn(UNITS, id)) return UNITS[id].name;
+  if (hasOwn(BUILDINGS, id)) return BUILDINGS[id].name;
+  if (hasOwn(UPGRADES, id)) return UPGRADES[id].name;
+  if (hasOwn(ABILITIES, id)) return ABILITIES[id].name;
   return id;
 }
 
 /** command-cell-width display name: the short label when set */
 export function cellName(id: string): string {
-  if (id in UNITS) return cellLabel(UNITS[id]);
-  if (id in BUILDINGS) return cellLabel(BUILDINGS[id]);
-  if (id in UPGRADES) return cellLabel(UPGRADES[id]);
-  if (id in ABILITIES) return ABILITIES[id].name;
+  if (hasOwn(UNITS, id)) return cellLabel(UNITS[id]);
+  if (hasOwn(BUILDINGS, id)) return cellLabel(BUILDINGS[id]);
+  if (hasOwn(UPGRADES, id)) return cellLabel(UPGRADES[id]);
+  if (hasOwn(ABILITIES, id)) return ABILITIES[id].name;
   return id;
 }
 
@@ -154,6 +156,7 @@ function abilityFact(id: string): Fact {
   if (def.heal) bits.push(`Heal ${def.heal}`);
   if (def.mode === 'point' && def.radius) bits.push(`radius ${tiles(def.radius)}`);
   if (def.mode === 'self' && def.duration) bits.push(`${def.duration}s`);
+  if (def.buff) bits.push(`×${def.buff.speedMul} speed · +${def.buff.sightFlat} sight`);
   bits.push(`${def.cooldown}s`);
   if (def.auto) bits.push('autocast');
   return { label: def.name, value: bits.join(' · ') };
@@ -204,6 +207,7 @@ export function abilityCard(def: AbilityDef): Card {
   if (def.mode === 'point') facts.push({ label: 'Radius', value: tiles(def.radius ?? 0) });
   if (def.mode === 'unit' && def.heal) facts.push({ label: 'Heal', value: `${def.heal}` });
   if (def.mode === 'self') facts.push({ label: 'Duration', value: `${def.duration}s` });
+  if (def.buff) facts.push({ label: 'Buff', value: `×${def.buff.speedMul} speed · +${def.buff.sightFlat} sight` });
   if (def.auto) facts.push({ label: 'Autocast', value: 'wounded allies' });
   return { title: def.name, body: def.blurb, facts };
 }

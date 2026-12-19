@@ -28,6 +28,8 @@ export interface SaveGame {
     uc: boolean; cp: number; q: string[]; tp: number;
     r: { x: number; y: number } | null;
     res: { id: string; time: number; progress: number } | null;
+    /** Moon Distillery batch timer (seconds), optional for legacy saves */
+    rt?: number;
   }>;
 }
 
@@ -50,7 +52,10 @@ export function validateSave(raw: unknown): SaveGame | null {
   }
   try {
     for (const u of s.units) unitDef(u.id);
-    for (const b of s.buildings) buildingDef(b.id);
+    for (const b of s.buildings) {
+      buildingDef(b.id);
+      if (b.rt !== undefined && (typeof b.rt !== 'number' || !Number.isFinite(b.rt))) return null;
+    }
     for (const set of s.upgrades) for (const id of set) upgradeDef(id);
   } catch { return null; }
   return s;

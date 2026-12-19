@@ -75,6 +75,9 @@ export class World {
   keeps: (Building | null)[] = [];
   /** per-team income multiplier (Hard's only edge); unset teams earn 1x */
   private teamIncomeMul: number[] = [];
+  /** roster lookup caches: active team ids and symmetric allied pairs */
+  private activeSet = new Set<number>();
+  private alliedPairs = new Set<number>();
 
   private fogTimer = 0;
   private victoryTimer = 0;
@@ -89,7 +92,14 @@ export class World {
     this.scene = scene;
     this.host = host;
     this.setup = setup;
-    this.teamFactions = setup.slots.map(s => s.faction);
+    this.teamFactions = [];
+    for (const slot of setup.slots) this.teamFactions[slot.team] = slot.faction;
+    this.activeSet = new Set(setup.slots.map(s => s.team));
+    this.alliedPairs = new Set();
+    for (const [a, b] of setup.alliances) {
+      this.alliedPairs.add(a * MAX_TEAMS + b);
+      this.alliedPairs.add(b * MAX_TEAMS + a);
+    }
     this.gold = new Array(MAX_TEAMS).fill(0);
     this.moon = new Array(MAX_TEAMS).fill(0);
     this.upgrades = Array.from({ length: MAX_TEAMS }, () => new Set<string>());
@@ -102,13 +112,7 @@ export class World {
     buildTerrainTexture(scene, this.map);
     if (!skipSpawn) {
       for (const team of this.activeTeams()) this.spawnTeam(team);
-      // enemyKeep anchors campaign triggers: team 1's keep when present,
-      // else the first AI keep
-      if (!this.enemyKeep) {
-        for (const t of this.activeTeams()) {
-          if (t !== 0 && this.keeps[t]) { this.enemyKeep = this.keeps[t]; break; }
-        }
-      }
+      this.syncKeeps();
       this.updateFog();
     }
   }
@@ -116,15 +120,27 @@ export class World {
   /** team ids present in the match roster */
   activeTeams(): number[] { return this.setup.slots.map(s => s.team); }
   isAllied(a: number, b: number): boolean {
-    return this.setup.alliances.some(p => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
+    return this.alliedPairs.has(a * MAX_TEAMS + b);
   }
   /** hostility is symmetric: different active teams that are not allies */
   areEnemies(a: number, b: number): boolean {
     if (a === b) return false;
-    const active = this.activeTeams();
-    return active.includes(a) && active.includes(b) && !this.isAllied(a, b);
+    return this.activeSet.has(a) && this.activeSet.has(b) && !this.isAllied(a, b);
   }
   keepOf(team: number): Building | null { return this.keeps[team] ?? null; }
+
+  /**
+   * Re-derive the keep references from the per-team array: playerKeep = team 0,
+   * enemyKeep = first hostile team's keep (duel = team 1; alliance ignores the
+   * allied team 1). Campaign triggers rely on enemyKeep in duel missions.
+   */
+  syncKeeps(): void {
+    this.playerKeep = this.keeps[0] ?? null;
+    this.enemyKeep = null;
+    for (const t of this.activeTeams()) {
+      if (t !== 0 && this.areEnemies(0, t) && this.keeps[t]) { this.enemyKeep = this.keeps[t]; break; }
+    }
+  }
 
   // ----------------------------------------------------------
   // Events & derived content
@@ -172,7 +188,6 @@ export class World {
     const keep = new Building(this, keepId, team, s.x - 1, s.y - 1, true);
     this.keeps[team] = keep;
     if (team === Team.Player) this.playerKeep = keep;
-    else if (team === 1) this.enemyKeep = keep;
 
     const offsets = [[2, 0], [-2, 1], [0, 2]] as const;
     for (const [dx, dy] of offsets) {
@@ -677,9 +692,10 @@ export class World {
     old.alive = false;
     old.sprite.destroy();
     this.buildings = this.buildings.filter(x => x !== old);
-    this.keeps[old.team] = nb;
-    if (old === this.playerKeep) this.playerKeep = null;
-    if (old === this.enemyKeep) this.enemyKeep = null;
+    if (old.def.isKeep) {
+      this.keeps[old.team] = nb;
+      this.syncKeeps();
+    }
     if (old.team === Team.Player) this.host.showToast(`${nb.def.name} complete`);
     this.emit('building-completed', { building: nb });
   }
@@ -721,8 +737,9 @@ export class World {
 
   /**
    * Autocast: a support caster mends the most-wounded team mate in range
-   * without cancelling its current order. The chosen target is passed
-   * straight through commitCast — resolved once, never re-picked by coords.
+   * without cancelling its current order. The caster itself is never picked
+   * (manual unit-mode casts may still target the caster). The chosen target
+   * is passed straight through commitCast — resolved once, never re-picked.
    */
   autoCast(u: Unit): void {
     if (!u.alive) return;
@@ -732,7 +749,6 @@ export class World {
       if ((u.abilityCooldowns[id] ?? 0) > 0) continue;
       const picked = this.woundedTeamMate(u, def.castRange ?? 0);
       if (!picked) continue;
-      if (def.requiresWounded && picked.hp >= picked.maxHp) continue;
       this.commitCast(u, id, def, { x: picked.x, y: picked.y, unit: picked });
     }
   }
@@ -751,9 +767,10 @@ export class World {
       this.emit('unit-died', { unit: victimUnit, by });
     } else if (e instanceof Building) {
       this.map.release(e.tx, e.ty, e.def.size);
-      this.keeps[e.team] = null;
-      if (e === this.playerKeep) this.playerKeep = null;
-      if (e === this.enemyKeep) this.enemyKeep = null;
+      if (e.def.isKeep) {
+        this.keeps[e.team] = null;
+        this.syncKeeps();
+      }
       this.emit('building-razed', { building: e, by });
     }
     if (by instanceof Unit) by.addXp(e instanceof Building ? RAZE_XP : KILL_XP);

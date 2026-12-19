@@ -65,8 +65,9 @@ never when the code merely compiles.
   selQueuePips`, so create() re-creates those arrays too — stale destroyed Texts throw on the
   first panel clear and freeze the loop.
 - **Construction is proximity-based.** A site only progresses while a friendly worker stands within
-  reach (up to three speed it up); `GameScene.tryPlace` and `AIController.raise` dispatch workers
-  to the site. Any new "place building" path must do the same or the building stalls.
+  reach (up to three speed it up); `GameScene.tryPlace` and the AI `AIContext.raise` →
+  `assignBuilders` dispatch workers to the site. Any new "place building" path must do the same or
+  the building stalls.
 - **Harvest arrival is distance-first**, not path-exhaustion: crowd separation push exceeds the
   move step, so phases (`toMine`/`mining`/`toDrop`) check distance to the target. Idle workers with
   a mine still assigned re-path (self-heal); `World.nearestDropoff` falls back to any completed own
@@ -105,7 +106,8 @@ never when the code merely compiles.
   `objSig`, `cmdSig`, `camPan`, drag/pan anchors, `briefingOpen`) or a restart inherits stale HUD
   and camera state.
 - **Ability balance lives on `AbilityDef`**: `castRange` (caster→target point), `radius` (blast /
-  click slop), `damage`, `heal`, `duration`, `auto` and the data target rule `requiresWounded`.
+  click slop), `damage`, `heal`, `duration`, `buff`, `auto` and the data target rule
+  `requiresWounded`.
   `World.castAbility` validates range and target *before* consuming the cooldown and returns an
   error string; effect bodies and cards read the def, never a copied constant. **Ownership is
   registry data**: a unit casts only the ability
@@ -158,9 +160,9 @@ never when the code merely compiles.
 - Scene transitions are frame-deferred: re-query state after ~2 s, not in the same tick.
 - `window.__EMBERFALL__` is the Phaser game; `game.scene.getScene('Game')` is the GameScene.
   Eval helpers on it: `worldSeed`, `paused`, `placing`, `world.commandHarvest`, `commandMove`,
-  `castNova`, `queueUnit`, `placeBuilding`, `findFreeSpotNear`, `clickSelect`, `setSelection`,
-  `togglePause`, `cancelModes`, `gs.ais` (every commander) and `gs.ai.ctx` (one commander's
-  context/memory), plus the UI audit hooks `gs.hudLayout`, `gs.selectionLines()` and
+  `gs.world.castAbility`, `queueUnit`, `placeBuilding`, `findFreeSpotNear`, `clickSelect`,
+  `setSelection`, `togglePause`, `cancelModes`, `gs.ais` (every commander) and `gs.ai.ctx` (one
+  commander's context/memory), plus the UI audit hooks `gs.hudLayout`, `gs.selectionLines()` and
   `gs.tooltipState()`; launch deterministic matches with `game.scene.start('Game', { seed, setup })`;
   `window.__EMBERFALL_DATA__` exposes the registries, `inspect.ts` and the AI/match accessors.
   Never screenshot at camera zoom ≠ 1: zoom scales scrollFactor-0 HUD objects with the camera.

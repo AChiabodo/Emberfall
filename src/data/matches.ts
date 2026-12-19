@@ -7,6 +7,7 @@
 // slot omits difficulty/behaviour.
 // ============================================================
 import type { AIDifficulty, AIBehaviour } from './ai';
+import { asBehaviour, asDifficulty } from './ai';
 import { MAX_TEAMS } from '../config';
 import { FACTIONS } from './factions';
 
@@ -50,9 +51,10 @@ export const MATCH_SETUPS: Record<string, MatchSetup> = {
 export const DEFAULT_MATCH_SETUP = 'duel';
 export const MATCH_SETUP_IDS = Object.keys(MATCH_SETUPS);
 
-/** unknown id degrades to the default duel */
+/** unknown id degrades to the default duel; own-key lookup so prototype keys cannot slip in */
 export function matchSetup(id: string): MatchSetup {
-  return MATCH_SETUPS[id] ?? MATCH_SETUPS[DEFAULT_MATCH_SETUP];
+  return Object.prototype.hasOwnProperty.call(MATCH_SETUPS, id)
+    ? MATCH_SETUPS[id] : MATCH_SETUPS[DEFAULT_MATCH_SETUP];
 }
 
 /** validate a stored setup shape; null when malformed */
@@ -66,9 +68,14 @@ export function validateSetup(raw: unknown): MatchSetup | null {
     if (!Number.isInteger(slot.team) || slot.team < 0 || slot.team >= MAX_TEAMS) return null;
     if (seen.has(slot.team)) return null;
     seen.add(slot.team);
-    if (!(slot.faction in FACTIONS)) return null;
+    if (typeof slot.faction !== 'string' ||
+      !Object.prototype.hasOwnProperty.call(FACTIONS, slot.faction)) return null;
     if (slot.controller !== 'human' && slot.controller !== 'ai') return null;
+    if (slot.difficulty !== undefined && asDifficulty(slot.difficulty) !== slot.difficulty) return null;
+    if (slot.behaviour !== undefined && asBehaviour(slot.behaviour) !== slot.behaviour) return null;
   }
+  // team ids are 0..n-1: map generation and SPAWNS index by team id
+  for (let i = 0; i < s.slots.length; i++) if (!seen.has(i)) return null;
   for (const pair of s.alliances) {
     if (!Array.isArray(pair) || pair.length !== 2) return null;
     if (!seen.has(pair[0]) || !seen.has(pair[1])) return null;

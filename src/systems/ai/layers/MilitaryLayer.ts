@@ -23,10 +23,13 @@ export class MilitaryLayer implements AILayer {
     if (mil.length === 0) return;
     const anchor = ctx.anchor();
 
-    this.defend(ctx, mil, anchor, t);
     this.gather(ctx, mil, anchor, t);
+    // scripted/faction holds (world.aiPassiveUntil / faction ai.passiveUntil)
+    // suppress every attack order, reactive defence included; economy, build,
+    // research and training still run. firstWaveDelay only paces waves.
+    if (t >= ctx.holdUntil()) this.defend(ctx, mil, anchor, t);
     this.wave(ctx, mil, anchor, t);
-    this.retailOrRegroup(ctx, mil, anchor, t);
+    this.retreatOrRegroup(ctx, mil, anchor, t);
     this.harass(ctx, mil, anchor, t);
   }
 
@@ -34,9 +37,10 @@ export class MilitaryLayer implements AILayer {
   private defend(ctx: AIContext, mil: Unit[], anchor: { x: number; y: number }, t: number): void {
     let threat: Entity | null = null;
     let bd = Infinity;
+    const own = ctx.completed();
     for (const e of ctx.enemies()) {
       if (e.kind !== 'unit') continue;
-      const nearBase = ctx.completed().some(b => dist(e, b) <= ctx.behaviour.defenceRadius);
+      const nearBase = own.some(b => dist(e, b) <= ctx.behaviour.defenceRadius);
       if (!nearBase) continue;
       const d = dist(e, anchor);
       if (d < bd) { bd = d; threat = e; }
@@ -73,7 +77,7 @@ export class MilitaryLayer implements AILayer {
   }
 
   /** a beaten army walks home and waits before waving again */
-  private retailOrRegroup(ctx: AIContext, mil: Unit[], anchor: { x: number; y: number }, t: number): void {
+  private retreatOrRegroup(ctx: AIContext, mil: Unit[], anchor: { x: number; y: number }, t: number): void {
     const combat = mil.filter(u =>
       !u.def.tags.includes('support') && (u.state === 'attack' || u.state === 'attackmove'));
     if (combat.length === 0) return;
@@ -90,6 +94,9 @@ export class MilitaryLayer implements AILayer {
     if (size <= 0 || t < ctx.waveGateAt() ||
       t - ctx.memory.lastHarassAt < ctx.behaviour.harassCooldown ||
       mil.length < ctx.wavePop() + size) return;
+    // never peel support casters off as raiders
+    const squadPool = mil.filter(u => !u.def.tags.includes('support'));
+    if (squadPool.length < size) return;
     let target: { x: number; y: number } | null = null;
     let bd = Infinity;
     for (const e of ctx.enemies()) {
@@ -98,7 +105,7 @@ export class MilitaryLayer implements AILayer {
       if (d < bd) { bd = d; target = { x: e.x, y: e.y }; }
     }
     if (!target) target = this.nearestTarget(ctx, anchor, false);
-    const squad = mil.slice()
+    const squad = squadPool.slice()
       .sort((a, b) => dist(a, anchor) - dist(b, anchor))
       .slice(0, size);
     ctx.world.commandAttackMove(squad, target.x, target.y);

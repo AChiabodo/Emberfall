@@ -31,7 +31,9 @@ per-faction strategy from `src/data/factions.ts` and tuning from `src/data/ai.ts
 - **Style** — Balanced / Aggressive: how the army is spent (wave size/cadence, retreat threshold,
   defence radius, harass squads, raid weight).
 - **Match format** — Duel (1v1) or Alliance (2v2: you + an allied AI vs two enemy AIs). Team ids are
-  numeric with alliance relations, so a match fields several commanders on both sides.
+  numeric with alliance relations, so a match fields several commanders on both sides. In Alliance
+  the per-slot commander profiles are fixed (`src/data/matches.ts`); the DIFFICULTY/STYLE chips
+  apply to Duel.
 - **Victory** is coalition-based: raze every opposing team's buildings and workers — a team with
   neither is out; you win when every opposing team is eliminated.
 
@@ -44,7 +46,7 @@ per-faction strategy from `src/data/factions.ts` and tuning from `src/data/ai.ts
   click-to-jump, HP/progress bars, toasts, synthesized sound effects — **zero external assets**
   (all sprites are drawn in code, all SFX synthesized with WebAudio)
 - Victory: raze every opposing building **and** worker — a team with neither is out; win when every
-  opposing team is eliminated. Defeat: lose all your buildings and workers.
+  opposing team is eliminated. Defeat: lose your whole coalition's buildings and workers.
 
 ## The two houses
 
@@ -105,9 +107,9 @@ Everything is data-first; the registries in `src/data/index.ts` pick it up autom
    card, AI mix and texture keys (`unit_<id>_<team>`, `bld_<id>_<team>`, `cmd_<id>`,
    `icon_<upgradeId|abilityId>`) with no scene changes. If a name is too long for a command-cell
    label, set `cardLabel` — the grid prints `cellLabel(def)`, tooltips keep the full `name`.
-   Ability numbers (`castRange`, `radius`, `damage`, `heal`, `duration`, `auto`, `requiresWounded`)
-   live only on the `AbilityDef`; effect bodies (in `src/systems/abilities.ts`) and cards read
-   them, never a copy. UI text resolves ids through
+   Ability numbers (`castRange`, `radius`, `damage`, `heal`, `duration`, `buff`, `auto`,
+   `requiresWounded`) live only on the `AbilityDef`; effect bodies (in `src/systems/abilities.ts`)
+   and cards read them, never a copy. UI text resolves ids through
    `contentName`/`cellName` in `src/data/inspect.ts`. A unit casts only the ability ids listed in
    its `abilities` array: the command card shows one cell per ability id across the selection and
    each cell always casts through the owning selected unit. Healing scope (own team only, never
@@ -115,12 +117,13 @@ Everything is data-first; the registries in `src/data/index.ts` pick it up autom
    (`canHeal`/`unitTargetAt`/`woundedTeamMate`/`healUnit`); effects never re-search targets.
    Building behaviour stays on the def
    too (`attack`, `aura`, `refine` for the Moon Distillery's gold→moonstone night conversion,
-   `upgradesTo`); `buildingFacts` renders them into panel rows and tooltips.
+   `upgradesTo`); `buildingFacts` renders `attack`/`aura`/`refine` into panel rows and tooltips,
+   and `upgradesTo` appears in the building card footer.
 2. **Art**: add a drawer to `UNIT_DRAWERS` / `BUILDING_DRAWERS` in `src/art/` (16px art baked ×2,
    1px outline, contact shadow, team colour blocks) and an icon glyph in `src/art/icons.ts`.
    UI chrome textures are baked once by `drawUiTextures` in `src/art/ui.ts`.
 3. **Faction AI**: extend `src/data/factions.ts` — build order, unit mix, raid unit (`raidCount`),
-   hero timing (`heroReserve`), research order and aggression are all profile data the AI reads.
+   hero timing (`heroReserve`), research order and passive timing are all profile data the AI reads.
    Difficulty/behaviour rows and the shared `AI_TUNING` live in `src/data/ai.ts`; a new layer is a
    file in `src/systems/ai/layers/` registered in `AIController`; a new match roster is a setup in
    `src/data/matches.ts`. Team ramps/textures cover `MAX_TEAMS` (4).
@@ -172,8 +175,10 @@ npm run build    # type-check + production bundle in dist/
 | Left-drag / left-click | Box select / select |
 | Right-click | Move · attack · harvest gold (Worker selected) |
 | WASD / arrows / screen edges | Scroll camera |
-| Minimap click | Jump camera |
-| ESC | Cancel placement / targeting / selection |
+| Middle-drag | Pan camera |
+| Minimap click / drag | Jump camera |
+| P / SPACE | Quick pause |
+| ESC | Cancel modes / pause menu |
 | H | Field manual |
 | Hover a command card or resource chip | Tooltip: role, cost, live stats, what blocks it now |
 
@@ -185,16 +190,17 @@ Select the **Warden** → Twilight Nova button.
 
 ```
 src/
-  config.ts            enums, globals & view metrics (balance lives in data/)
-  data/                unit/building/upgrade/ability/faction defs + stat pipeline
+  config.ts            Team/MAX_TEAMS, globals & view metrics (balance lives in data/)
+  main.ts              Phaser bootstrap + __EMBERFALL__ eval hooks
+  data/                defs + stat pipeline + inspect.ts + ai.ts (difficulty/behaviour) + matches.ts (rosters)
   campaign/            MissionDef types, runner, progress state, missions/
   textures.ts          procedural sprite/terrain generation
   art/                 palette, pixel kit, unit/building/icon drawers, UI skin
+  ui/                  hover-tooltip surface
   save.ts              save schema v2 + validation
   utils/               rng, synthesized audio
   world/               TileMap (gen + corridors), A* pathfinding, fog, day/night, World sim
   entities/            Entity, Unit (state machine), Building, Projectile
-  systems/             layered AI commander (ai/ layers + context), aiPrefs, data-owned tuning
-  data/                defs + stat pipeline + ai.ts (difficulty/behaviour) + matches.ts (rosters)
+  systems/             layered AI commander (ai/ layers + context), abilities, aiPrefs
   scenes/              Boot, Menu, MissionSelect, Game (sim + HUD + input)
 ```

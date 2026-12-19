@@ -13,8 +13,7 @@ import {
   unitDef, buildingDef, abilityDef, upgradeDef, buildingIds,
   unitCard, buildingCard, upgradeCard, abilityCard, costLine, cellLabel, cellName,
   unitFacts, buildingFacts, asDifficulty, asBehaviour,
-  AI_DIFFICULTIES, AI_BEHAVIOURS, DEFAULT_DIFFICULTY, DEFAULT_BEHAVIOUR,
-  matchSetup, DEFAULT_MATCH_SETUP,
+  DEFAULT_DIFFICULTY, DEFAULT_BEHAVIOUR, matchSetup, DEFAULT_MATCH_SETUP,
   type Fact, type AIDifficulty, type AIBehaviour, type MatchSetup
 } from '../data';
 import { readAIPrefs } from '../systems/aiPrefs';
@@ -157,7 +156,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   // ==========================================================
   // Lifecycle
   // ==========================================================
-  create(data?: { save?: SaveGame; mission?: string; seed?: number }): void {
+  create(data?: { save?: SaveGame; mission?: string; seed?: number; setup?: string }): void {
     // scene.restart() reuses this instance, so field initializers do not
     // re-run — clear all per-game runtime state or the second match inherits
     // stale selection, a frozen AI (gameOverShown) and broken overlays
@@ -683,7 +682,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       fontFamily: DISPLAY_FONT, fontSize: '26px', fontStyle: 'bold', color: UI_COLOR.gold
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30002));
     objs.push(this.add.text(VIEW_W / 2, VIEW_H / 2 - 104,
-      `AI: ${AI_DIFFICULTIES[this.aiConfig.difficulty].name} · ${AI_BEHAVIOURS[this.aiConfig.behaviour].name}`, {
+      `AI: ${this.aiSummary()}`, {
       fontFamily: BODY_FONT, fontSize: '13px', color: UI_COLOR.moon
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30002));
     const actions: Array<[string, () => void]> = [
@@ -691,7 +690,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       ['Save Game', () => { this.saveGame(); this.showToast('Progress saved.'); }],
       ['Load Game', () => this.loadSaved()],
       [this.mission ? 'Restart Mission' : 'Restart Skirmish', () => {
-        this.scene.restart(this.mission ? { mission: this.mission.id } : {});
+        // keep the roster (alliance 2v2 must not silently drop to duel)
+        this.scene.restart(this.mission ? { mission: this.mission.id } : { setup: this.world.setup.id });
       }],
       ['Quit to Menu', () => this.scene.start('Menu')]
     ];
@@ -736,7 +736,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       buildings: w.buildings.filter(b => b.alive).map(b => ({
         id: b.typeId, m: b.team, tx: b.tx, ty: b.ty, hp: b.hp,
         uc: b.underConstruction, cp: b.constructProgress,
-        q: b.queue.slice(), tp: b.trainProgress, r: b.rally, res: b.research
+        q: b.queue.slice(), tp: b.trainProgress, r: b.rally, res: b.research,
+        rt: b.refineTimer
       }))
     };
     try {
@@ -767,15 +768,22 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       b.trainProgress = bs.tp;
       b.rally = bs.r;
       b.research = bs.res ?? null;
+      b.refineTimer = bs.rt ?? 0;
     }
     for (const t of teams) {
       w.keeps[t] = w.buildings.find(b => b.alive && b.team === t &&
         b.def.isKeep && !b.underConstruction) ?? null;
     }
-    w.playerKeep = w.keeps[0] ?? null;
-    w.enemyKeep = w.keeps[1] ?? null;
+    w.syncKeeps();
     this.cam.scrollX = s.cam[0];
     this.cam.scrollY = s.cam[1];
+  }
+
+  /** pause-panel readout: opposing commanders (duel = the one enemy, alliance = both foes) */
+  private aiSummary(): string {
+    const foes = this.ais.filter(a => this.world.areEnemies(Team.Player, a.team));
+    const list = foes.length ? foes : this.ais;
+    return list.map(a => `${a.difficulty.name} · ${a.behaviour.name}`).join(' + ');
   }
 
   private tryTrain(b: Building, typeId: string): void {
@@ -1239,7 +1247,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         : u.harvestPhase === 'toMine' ? 'Heading to gold' : 'Idle');
       if (u.carry) status.push(`Carrying ${u.carry}g`);
     }
-    if (u.buff && u.buff.until > this.world.time) status.push('Night Shroud active');
+    if (u.buff && u.buff.until > this.world.time) {
+      const buffAb = u.def.abilities.map(a => abilityDef(a)).find(a => a.buff);
+      status.push(`${buffAb ? buffAb.name : 'Buff'} active`);
+    }
     this.selStatus.setText(status.join(' · '));
     this.setFacts(unitFacts(u.def, live));
     this.selNote.setText(`${u.def.blurb} ${u.def.notes}`);
@@ -1686,8 +1697,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     for (const t of w.activeTeams()) {
       w.keeps[t] = w.buildings.find(b => b.alive && b.team === t && b.def.isKeep) ?? null;
     }
-    w.playerKeep = w.keeps[0] ?? null;
-    w.enemyKeep = w.keeps[1] ?? null;
+    w.syncKeeps();
   }
 
   private missionHost(): MissionHost {
@@ -1846,7 +1856,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30002);
     btn.on('pointerdown', () => {
       sfx.click();
-      this.scene.restart({});
+      // keep the roster (alliance 2v2 must not silently drop to duel)
+      this.scene.restart({ setup: this.world.setup.id });
     });
   }
 

@@ -27,10 +27,8 @@ export function createContext(world: World, team: Team, config: AIConfig): AICon
     regroupUntil: 0, lastGather: new Map()
   };
 
-  const workers = (): Unit[] =>
-    world.unitsOf(team).filter(u => u.def.tags.includes('harvest'));
-  const military = (): Unit[] =>
-    world.unitsOf(team).filter(u => !u.def.tags.includes('harvest'));
+  const workers = (): Unit[] => world.unitsOf(team).filter(u => u.isWorker);
+  const military = (): Unit[] => world.unitsOf(team).filter(u => !u.isWorker);
   const buildings = (): Building[] => world.buildingsOf(team);
   const completed = (): Building[] => buildings().filter(b => !b.underConstruction);
   const sites = (): Building[] => buildings().filter(b => b.underConstruction);
@@ -58,10 +56,11 @@ export function createContext(world: World, team: Team, config: AIConfig): AICon
       difficulty.armyCapBase + difficulty.armyCapPerMin * (world.time / 60));
   const wavePop = (): number =>
     Math.max(1, Math.ceil(difficulty.wavePop * behaviour.waveSizeMul));
-  // scripted missions and faction profiles can both hold the AI back
+  // scripted mission / faction holds suppress every attack order until this time
+  const holdUntil = (): number => Math.max(profile.passiveUntil, world.aiPassiveUntil);
+  // offensive waves/harass also wait out the difficulty's first-wave delay
   const waveGateAt = (): number =>
-    Math.max(profile.passiveUntil, world.aiPassiveUntil,
-      difficulty.firstWaveDelay * behaviour.firstWaveDelayMul);
+    Math.max(holdUntil(), difficulty.firstWaveDelay * behaviour.firstWaveDelayMul);
   const waveCooldown = (): number => difficulty.waveCooldown * behaviour.waveCooldownMul;
 
   const assignBuilders = (site: Building): void => {
@@ -87,7 +86,7 @@ export function createContext(world: World, team: Team, config: AIConfig): AICon
     world, team, faction, profile, difficulty, behaviour, rng,
     time: world.time, memory,
     workers, military, buildings, completed, sites, keeps, enemies, anchor,
-    canAfford, armyCap, wavePop, waveGateAt, waveCooldown,
+    canAfford, armyCap, wavePop, holdUntil, waveGateAt, waveCooldown,
     raise, assignBuilders,
     queueUnit: (host, id) => world.queueUnit(host, id),
     cast: (unit, abilityId, x, y) => world.castAbility(unit, abilityId, x, y)

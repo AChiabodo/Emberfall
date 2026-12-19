@@ -27,7 +27,7 @@ export const FACTIONS: Record<string, FactionDef> = {
       raidUnit: null, raidMoonReserve: 0, raidCount: 0,
       heroUnit: 'warden', heroAfter: 130, heroReserve: 150,
       researchOrder: ['iron-edges', 'iron-mail', 'iron-edges-2', 'dawn-torches', 'warden-oath'],
-      aggression: 1, passiveUntil: 0
+      passiveUntil: 0
     }
   },
   coven: {
@@ -49,7 +49,7 @@ export const FACTIONS: Record<string, FactionDef> = {
       raidUnit: 'nightshade', raidMoonReserve: 0, raidCount: 4,
       heroUnit: 'hexmother', heroAfter: 130, heroReserve: 150,
       researchOrder: ['night-sprint', 'moon-ritual', 'moon-tithe', 'moon-ritual-2'],
-      aggression: 1.2, passiveUntil: 0
+      passiveUntil: 0
     }
   }
 };

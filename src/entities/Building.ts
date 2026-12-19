@@ -79,11 +79,7 @@ export class Building extends Entity {
         if (this.def.isKeep) {
           // a rebuilt keep must become the team's keep reference again
           world.keeps[this.team] = this;
-          if (this.team === Team.Player) {
-            if (!world.playerKeep || !world.playerKeep.alive) world.playerKeep = this;
-          } else if (this.team === 1) {
-            if (!world.enemyKeep || !world.enemyKeep.alive) world.enemyKeep = this;
-          }
+          world.syncKeeps();
         }
         world.emit('building-completed', { building: this });
       } else {
@@ -104,7 +100,7 @@ export class Building extends Entity {
 
     // Moon Distillery: at night, transmute gold into moonstone (a second night
     // economy). A full-timer batch re-tries each frame when unaffordable, so
-    // it resumes the moment the tearesure allows; day-time progress is lost.
+    // it resumes the moment the treasury allows; day-time progress is lost.
     const refine = this.def.refine;
     if (refine && !this.underConstruction && (!refine.nightOnly || world.dayNight.isNight)) {
       this.refineTimer += dt;

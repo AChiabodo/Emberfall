@@ -14,9 +14,11 @@ export class BuildLayer implements AILayer {
     const workers = ctx.workers();
     const keepId = factionDef(ctx.faction).keepId;
 
-    // a lost Keep ends the economy: rebuild it before anything else
+    // a lost Keep ends the economy: rebuild it before anything else (one site
+    // at a time — a rising Keep already in progress is not a lost Keep)
     if (ctx.keeps().length === 0) {
-      if (workers.length > 0 && ctx.canAfford(buildingDef(keepId).cost)) {
+      const rising = ctx.sites().some(b => b.typeId === keepId);
+      if (!rising && workers.length > 0 && ctx.canAfford(buildingDef(keepId).cost)) {
         ctx.raise(keepId, workers[0].x, workers[0].y);
       }
       return;

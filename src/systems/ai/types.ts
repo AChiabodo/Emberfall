@@ -62,6 +62,8 @@ export interface AIContext {
   canAfford(cost: Cost, goldReserve?: number, moonReserve?: number): boolean;
   armyCap(): number;
   wavePop(): number;
+  /** max faction/world hold time: no attack orders (reactive defence included) before it */
+  holdUntil(): number;
   waveGateAt(): number;
   waveCooldown(): number;
 

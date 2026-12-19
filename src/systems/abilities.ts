@@ -55,8 +55,10 @@ export const ABILITY_EFFECTS: Record<string, AbilityEffect> = {
     sfx.ready();
   },
   'shroud-buff': (world, caster, _target, def) => {
+    const buff = def.buff;
+    if (!buff) return;
     caster.buff = {
-      speedMul: 1.3, sightFlat: 2,
+      speedMul: buff.speedMul, sightFlat: buff.sightFlat,
       until: world.time + (def.duration ?? 0)
     };
     const ring = world.scene.add.image(caster.x, caster.y, 'fx_ring')

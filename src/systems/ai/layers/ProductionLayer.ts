@@ -69,6 +69,7 @@ export class ProductionLayer implements AILayer {
         const d = unitDef(id);
         if (d.tags.includes('harvest') || d.tags.includes('hero')) continue;
         if (d.nightOnly && !night) continue;
+        if (d.requires?.some(r => !ctx.world.requirementMet(ctx.team, r))) continue;
         if (ctx.world.rules.units && !ctx.world.rules.units.includes(id)) continue;
         if (!ctx.canAfford(d.cost)) continue; // moon counts as army money
         pool.add(id);

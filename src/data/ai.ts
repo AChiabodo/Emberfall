@@ -144,10 +144,12 @@ export const DEFAULT_BEHAVIOUR: AIBehaviour = 'balanced';
 
 /** Unknown / corrupt values degrade to the default; never throws. */
 export function asDifficulty(v: unknown): AIDifficulty {
-  return typeof v === 'string' && v in AI_DIFFICULTIES ? (v as AIDifficulty) : DEFAULT_DIFFICULTY;
+  return typeof v === 'string' && (DIFFICULTY_IDS as string[]).includes(v)
+    ? (v as AIDifficulty) : DEFAULT_DIFFICULTY;
 }
 export function asBehaviour(v: unknown): AIBehaviour {
-  return typeof v === 'string' && v in AI_BEHAVIOURS ? (v as AIBehaviour) : DEFAULT_BEHAVIOUR;
+  return typeof v === 'string' && (BEHAVIOUR_IDS as string[]).includes(v)
+    ? (v as AIBehaviour) : DEFAULT_BEHAVIOUR;
 }
 
 export function difficultyDef(id: AIDifficulty): DifficultyProfile { return AI_DIFFICULTIES[id]; }
