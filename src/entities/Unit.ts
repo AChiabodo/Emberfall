@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { Entity } from './Entity';
 import type { World } from '../world/World';
 import { TILE, Tile, Team, HARVEST_TIME, CARRY_AMOUNT } from '../config';
-import { unitDef, rankOf, unitStats, sightPx, type UnitDef, type UnitStats, type TempBuff } from '../data';
+import { unitDef, abilityDef, rankOf, unitStats, sightPx, type UnitDef, type UnitStats, type TempBuff } from '../data';
 import { sfx } from '../utils/audio';
 import { findPath, pathToPixels } from '../world/Pathfinding';
 
@@ -169,6 +169,15 @@ export class Unit extends Entity {
     for (const k of Object.keys(this.abilityCooldowns)) {
       if (this.abilityCooldowns[k] > 0) this.abilityCooldowns[k] -= dt;
     }
+    // autocast: support casters mend the most-wounded ally in range whenever
+    // the cooldown is ready; casting never cancels the current order
+    for (const id of this.def.abilities) {
+      const ab = abilityDef(id);
+      if (ab.auto !== 'wounded-ally') continue;
+      if ((this.abilityCooldowns[id] ?? 0) > 0) continue;
+      const target = world.woundedAllyInRange(this, ab.castRange ?? 0);
+      if (target) world.castAbility(this, id, target.x, target.y);
+    }
 
     switch (this.state) {
       case 'idle': {
@@ -192,7 +201,8 @@ export class Unit extends Entity {
               this.harvestPhase = 'idle';
             }
           }
-        } else if (this.acquireTimer <= 0) {
+        } else if (!this.def.tags.includes('support') && this.acquireTimer <= 0) {
+          // support casters never chase: their job is mending the line
           this.acquireTimer = 0.4;
           const t = world.acquireTarget(this);
           if (t) {
@@ -209,7 +219,7 @@ export class Unit extends Entity {
       }
 
       case 'attackmove': {
-        if (this.acquireTimer <= 0) {
+        if (!this.def.tags.includes('support') && this.acquireTimer <= 0) {
           this.acquireTimer = 0.35;
           const t = world.acquireTarget(this, 1.3);
           if (t) {

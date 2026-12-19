@@ -1194,7 +1194,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (rank) tail.push(`${rank.name} — ${u.xp} xp`);
     for (const a of u.def.abilities) {
       const cd = u.abilityCooldowns[a] ?? 0;
-      tail.push(`${abilityDef(a).name}: ${cd > 0 ? `${Math.ceil(cd)}s` : 'ready'}`);
+      const ab = abilityDef(a);
+      const when = cd > 0 ? `${Math.ceil(cd)}s` : 'ready';
+      tail.push(ab.auto ? `${ab.name}: auto · ${when}` : `${ab.name}: ${when}`);
     }
     this.selTail.setX(100);
     this.selTail.setText(tail.join(' · '));
@@ -1549,6 +1551,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       'BUILD:  select a Worker, then use the command card.',
       '        Workers must stand at the site to raise it.',
       'TRAIN:  select a building, then use the command card.',
+      '',
+      'CASTERS:  Priests and Moonmenders mend wounded allies',
+      '        automatically; the Mend card casts manually.',
       '',
       'NIGHT:  completed Keeps distill moonstone while night lasts.',
       'Nightshades (Keep, night only) see in the dark and hit',

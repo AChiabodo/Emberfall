@@ -6,6 +6,7 @@
 // ============================================================
 import { TILE } from '../config';
 import type { UnitStats } from './stats';
+import { ABILITIES } from './abilities';
 import type { AbilityDef, BuildingDef, Cost, Effect, UnitDef, UpgradeDef } from './types';
 
 export interface Fact {
@@ -104,12 +105,25 @@ export function upgradeEffectLines(def: UpgradeDef): string[] {
   return def.effects.map(effectLine);
 }
 
+/** one tooltip fact summarising what an ability does, from the def */
+function abilityFact(id: string): Fact {
+  const def = ABILITIES[id];
+  const bits: string[] = [];
+  if (def.damage) bits.push(`${def.damage} dmg`);
+  if (def.heal) bits.push(`Heal ${def.heal}`);
+  if (def.mode === 'point' && def.radius) bits.push(`radius ${tiles(def.radius)}`);
+  if (def.mode === 'self' && def.duration) bits.push(`${def.duration}s`);
+  bits.push(`${def.cooldown}s`);
+  if (def.auto) bits.push('autocast');
+  return { label: def.name, value: bits.join(' · ') };
+}
+
 export function unitCard(def: UnitDef): Card {
   return {
     title: def.name,
     subtitle: `${def.role} · ${costLine(def.cost)} · ${def.trainTime}s`,
     body: `${def.blurb} ${def.notes}`,
-    facts: unitFacts(def),
+    facts: [...unitFacts(def), ...def.abilities.map(abilityFact)],
     footer: `Trains at ${def.producedAt.join(', ')}`
   };
 }

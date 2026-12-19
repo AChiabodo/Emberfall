@@ -347,6 +347,28 @@ export class World {
     return best;
   }
 
+  /**
+   * Most-wounded ally of the caster's team within range: lowest hp fraction,
+   * ties broken by distance. Allies are always visible, so no fog gate.
+   */
+  woundedAllyInRange(caster: Unit, range: number): Unit | null {
+    let best: Unit | null = null;
+    let bestFrac = 1;
+    let bestDist = Infinity;
+    for (const u of this.unitsOf(caster.team)) {
+      if (u === caster || !u.alive || u.hp >= u.maxHp) continue;
+      const d = Phaser.Math.Distance.Between(caster.x, caster.y, u.x, u.y);
+      if (d > range) continue;
+      const frac = u.hp / u.maxHp;
+      if (frac < bestFrac - 1e-9 || (Math.abs(frac - bestFrac) <= 1e-9 && d < bestDist)) {
+        best = u;
+        bestFrac = frac;
+        bestDist = d;
+      }
+    }
+    return best;
+  }
+
   /** Enemy entities under the cursor (for right-click attack orders). */
   visibleEnemiesAt(wx: number, wy: number): Entity[] {
     const list: Entity[] = [];
