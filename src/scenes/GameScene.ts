@@ -826,9 +826,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
             g.fillCircle(e.x, by - 3, 2);
           }
         } else if (b.queue.length > 0) {
-          const def = unitDef(b.queue[0]);
           drawBar(e.x, e.y - (b.def.size * TILE) / 2 - 16, 44,
-            Math.min(1, b.trainProgress / def.trainTime), PAL.moon.light);
+            this.trainFraction(b), PAL.moon.light);
           // queue pips: one marker per queued unit, current one highlighted
           const n = b.queue.length;
           const py = e.y - (b.def.size * TILE) / 2 - 28;
@@ -880,6 +879,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         }
       }
     }
+  }
+
+  /** clamped 0..1 fraction of the current queue head's train time */
+  private trainFraction(b: Building): number {
+    const head = b.queue[0];
+    if (!head) return 0;
+    return Phaser.Math.Clamp(b.trainProgress / unitDef(head).trainTime, 0, 1);
   }
 
   private drawTargeting(): void {
@@ -1128,7 +1134,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       const b = e as Building;
       parts.push(b.underConstruction ? 'c' : 'f', String(b.buildersHere),
         b.research ? `${b.research.id}${Math.ceil(b.research.progress)}` : '',
-        b.queue.join(','), String(Math.floor(b.trainProgress * 20)), b.rally ? '1' : '0');
+        b.queue.join(','), `${b.queue[0] ?? ''}${Math.floor(this.trainFraction(b) * 48)}`,
+        b.rally ? '1' : '0');
     } else {
       const u = e as Unit;
       parts.push(String(u.xp), u.harvestPhase, String(u.carry),
@@ -1197,6 +1204,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (b.underConstruction) {
       this.selStatus.setText(b.buildersHere > 0
         ? `Workers on site: ${b.buildersHere}` : 'Needs workers on site!');
+    } else if (b.queue.length > 0) {
+      const head = unitDef(b.queue[0]);
+      const extra = b.queue.length > 1 ? ` · +${b.queue.length - 1} queued` : '';
+      this.selStatus.setText(
+        `Training ${head.name} — ${Math.floor(b.trainProgress)}/${head.trainTime}s${extra}`);
     } else if (b.research) {
       const name = b.research.id === '__tier' ? 'tier upgrade' : upgradeDef(b.research.id).name;
       this.selStatus.setText(`Researching ${name} ${Math.ceil(b.research.progress)}/${b.research.time}s`);
@@ -1215,7 +1227,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
     this.selQueueBar.setVisible(b.queue.length > 0);
     if (b.queue.length) {
-      this.selQueueBar.setScale(Math.max(0.001, b.trainProgress), 1);
+      this.selQueueBar.setScale(Math.max(0.001, this.trainFraction(b)), 1);
     }
     const tail: string[] = [];
     if (b.rally) tail.push('Rally set');
