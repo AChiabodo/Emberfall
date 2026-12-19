@@ -182,6 +182,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.tooltip = undefined;
     this.selSig = '';
     this.selPanelSig = '';
+    // buildHUD() pushes into these; without the reset the restart inherits
+    // destroyed Text/Image refs from the previous run and clearSelectionPanel
+    // throws on a dead texture, freezing the scene loop
+    this.selFactL = [];
+    this.selFactV = [];
+    this.selPips = [];
+    this.selQueuePips = [];
 
     this.mission = missionById(data?.mission ?? data?.save?.mission ?? '') ?? undefined;
     this.worldSeed = data?.save ? data.save.seed
