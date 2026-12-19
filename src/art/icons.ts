@@ -130,6 +130,19 @@ const BUILDING_ICONS: Record<string, (px: Px) => void> = {
     px.rect(4, 3, 1, 6, PAL.timber.base);
     px.rect(11, 3, 1, 6, PAL.timber.base);
     px.rect(4, 3, 8, 1, PAL.timber.light);
+  },
+  distillery: px => {
+    px.ellipse(7, 10, 4, 3, PAL.gold.base);
+    px.ellipse(6, 9, 2, 1.5, PAL.gold.light);
+    px.rect(6, 4, 2, 5, PAL.gold.base);
+    px.rect(5, 2, 4, 2, PAL.gold.base);
+    px.rect(5, 2, 4, 1, PAL.gold.hi);
+    px.line(9, 6, 12, 8, PAL.gold.shadow);
+    px.px(12, 9, PAL.moon.hi);
+    px.px(12, 10, PAL.moon.base);
+    px.rect(3, 12, 9, 2, PAL.stone.shadow);
+    px.ellipse(7, 13, 4, 1, PAL.moon.base);
+    px.px(7, 13, PAL.moon.hi);
   }
 };
 

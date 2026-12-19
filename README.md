@@ -10,7 +10,9 @@ a **dynamic day/night cycle** and a second resource — **moonstone** — that o
 - **Moonstone economy**: completed Keeps distill moonstone while night lasts. It funds the
   **NightShade** — a fast, hard-hitting unit that can *only be recruited at night* and sees (and
   buffs) in the dark. Gold funds everything else, so night forces a gamble: expand your night
-  economy or turtle and guard your miners.
+  economy or turtle and guard your miners. The Night Coven can also raise a **Moon Distillery**
+  (200 gold): at night it transmutes 40 gold into 10 moonstone every 18 s (20 moonstone for 80
+  gold per full night) — a gold-priced second night economy that stalls when the chest is empty.
 - **The AI plays the same rules** — it runs a real economy, build order, research, production,
   defence and night raids (see *AI commanders* below).
 - **Hero + ability**: each side can field one Warden with *Twilight Nova* — a targeted AoE burst.
@@ -57,6 +59,7 @@ by roster, tech buildings and night economics (mirrored WC2 stat parity — flav
 | tech | `forge` (steel upgrades only) · `sanctum` (priest, embercaller) | — |
 | defence | `tower` → tier-up `ballistatower` | `thornspire` |
 | utility | — | `moonwell` (night-only heal aura) |
+| night refinery | — | `distillery` (Moon Distillery: 40 gold → 10 moonstone / 18 s at night) |
 | hero | `warden` (Twilight Nova) | `hexmother` (Night Shroud) |
 | techs | iron edges/mail tiers, dawn torches, warden oath | night sprint, moon ritual tiers, moon tithe |
 
@@ -106,7 +109,9 @@ Everything is data-first; the registries in `src/data/index.ts` pick it up autom
    `AbilityDef`; effects and cards read them, never a copy. UI text resolves ids through
    `contentName`/`cellName` in `src/data/inspect.ts`. A unit casts only the ability ids listed in
    its `abilities` array: the command card shows one cell per ability id across the selection and
-   each cell always casts through the owning selected unit.
+   each cell always casts through the owning selected unit. Building behaviour stays on the def
+   too (`attack`, `aura`, `refine` for the Moon Distillery's gold→moonstone night conversion,
+   `upgradesTo`); `buildingFacts` renders them into panel rows and tooltips.
 2. **Art**: add a drawer to `UNIT_DRAWERS` / `BUILDING_DRAWERS` in `src/art/` (16px art baked ×2,
    1px outline, contact shadow, team colour blocks) and an icon glyph in `src/art/icons.ts`.
    UI chrome textures are baked once by `drawUiTextures` in `src/art/ui.ts`.

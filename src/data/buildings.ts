@@ -116,5 +116,15 @@ export const BUILDINGS: Record<string, BuildingDef> = {
     raisedBy: ['worker'],
     aura: { radius: 120, heal: 3, tags: ['melee', 'heavy', 'ranged', 'caster', 'hero', 'night'], nightOnly: true },
     artSize: [16, 22]
+  },
+  distillery: {
+    id: 'distillery', name: 'Moon Distillery', cardLabel: 'Distillery', faction: 'coven',
+    blurb: 'Alchemy of the dark: at night it transmutes gold into moonstone.',
+    role: 'Refinery', notes: 'A second night economy paid in gold — it stalls when the war chest empties, so guard it.',
+    cost: { gold: 200, moon: 0 }, size: 2, hp: 550, sight: 5,
+    trains: [], researches: [], dropoff: false, moonAtNight: false,
+    raisedBy: ['worker'],
+    refine: { gold: 40, moon: 10, interval: 18, nightOnly: true },
+    artSize: [32, 32]
   }
 };

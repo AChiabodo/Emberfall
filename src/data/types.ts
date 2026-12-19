@@ -62,6 +62,8 @@ export interface BuildingDef {
   attack?: { damage: number; range: number; cooldown: number };
   upgradesTo?: { to: string; cost: Cost; time: number };
   aura?: { radius: number; heal: number; tags: string[]; nightOnly?: boolean };
+  /** night-time gold→moonstone conversion (Moon Distillery); numbers are data */
+  refine?: { gold: number; moon: number; interval: number; nightOnly?: boolean };
   artSize: [number, number];
   requires?: string[];
 }

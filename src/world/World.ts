@@ -481,6 +481,14 @@ export class World {
     this.moon[team] = Math.min(MOON_CAP, this.moon[team] + Math.round(n * this.incomeMulOf(team)));
   }
 
+  /** Moon Distillery: spend gold to distil moonstone. False when unaffordable or at cap. */
+  distillMoon(team: Team, gold: number, moon: number): boolean {
+    if (this.gold[team] < gold || this.moon[team] >= MOON_CAP) return false;
+    this.gold[team] -= gold;
+    this.addMoon(team, moon);
+    return true;
+  }
+
   /** Returns an error message, or null on success. */
   queueUnit(b: Building, typeId: string): string | null {
     if (!b.alive) return 'That building has fallen';

@@ -78,6 +78,10 @@ never when the code merely compiles.
 - **Content is id-based, never ordinal**: texture keys (`unit_<id>_<team>`), command cards
   (`cmd_<buildingId>`) and icons (`icon_<upgradeId|abilityId>`) all derive from string ids in the
   registries. Adding content means adding a def (+ art drawer/icon); never switch on ordinals.
+- **Night refinery is data**: `BuildingDef.refine` (`gold`→`moon` every `interval`, `nightOnly`)
+  is executed by `World.distillMoon` in `Building.update`; the Moon Distillery's numbers live only
+  on its def, `buildingFacts` renders the line from it, and the AI raises it from the faction
+  `buildOrder` — never a hardcoded conversion in logic.
 - **Combat reads the pipeline, not the def**: `unit.statsNow()` applies veterancy ranks and
   researched upgrades; raw `def.stats` is base only. Same for building auras and moon intervals.
 - **Missions are data**: a mission is a `MissionDef` file listed in `src/campaign/index.ts`. The

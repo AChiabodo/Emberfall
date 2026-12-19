@@ -38,6 +38,7 @@ export const FACTIONS: Record<string, FactionDef> = {
       buildOrder: [
         { id: 'shadowhall', atTime: 25, reserve: 120, count: 1 },
         { id: 'moonshrine', atTime: 55, reserve: 120, count: 1 },
+        { id: 'distillery', atTime: 70, reserve: 80, count: 1 },
         { id: 'moonwell', atTime: 90, reserve: 60, count: 1 },
         { id: 'thornspire', atTime: 110, reserve: 200, count: 2 }
       ],

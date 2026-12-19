@@ -92,6 +92,12 @@ export function buildingFacts(def: BuildingDef): Fact[] {
       value: `${tiles(def.aura.radius)} / ${def.aura.heal}/s${def.aura.nightOnly ? ' / night only' : ''}`
     });
   }
+  if (def.refine) {
+    facts.push({
+      label: 'Refines',
+      value: `${def.refine.gold}g → ${def.refine.moon}m / ${def.refine.interval}s${def.refine.nightOnly ? ' / night' : ''}`
+    });
+  }
   facts.push({
     label: 'Built by',
     value: def.raisedBy.includes('worker') ? 'Workers' : 'Tier-up only'

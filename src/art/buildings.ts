@@ -293,8 +293,7 @@ function drawThornSpire(px: Px, team: number): void {
   px.outline();
 }
 
-function drawMoonWell(px: Px, team: number): void {
-  px.contact(8, 20, 6, 2);
+function drawMoonWell(px: Px, team: number): void {  px.contact(8, 20, 6, 2);
   // small stone well: ring, post and a basin of moon-lit water
   px.rect(3, 12, 10, 6, PAL.stone.shadow);
   px.rect(3, 12, 10, 2, PAL.stone.light);
@@ -308,6 +307,48 @@ function drawMoonWell(px: Px, team: number): void {
   px.line(8, 5, 8, 10, PAL.bone);
   px.px(8, 10, PAL.timber.shadow);
   px.rect(6, 16, 4, 2, teamRamp(team).base);
+  px.outline();
+}
+
+/** 2x2 Coven refinery: stone furnace house with a copper alembic still that
+ *  transmutes gold into moonstone at night. Footprint matches size 2 * TILE. */
+function drawDistillery(px: Px, team: number): void {
+  px.contact(16, 29, 13, 2.5);
+  // dark stone furnace house
+  px.rampRect(4, 17, 24, 12, PAL.rock);
+  for (let x = 7; x < 27; x += 5) px.rect(x, 17, 1, 12, PAL.rock.shadow);
+  px.rect(4, 17, 24, 1, PAL.rock.light);
+  // eaves slab + left chimney venting moon vapour
+  px.rect(3, 15, 26, 2, PAL.rock.shadow);
+  px.rect(3, 15, 26, 1, PAL.rock.light);
+  px.rect(6, 8, 4, 7, PAL.rock.base);
+  px.rect(6, 8, 4, 1, PAL.rock.light);
+  px.px(7, 6, PAL.moon.light);
+  px.px(8, 5, PAL.moon.base);
+  // copper alembic pot on the roof: belly, neck, dome
+  px.ellipse(20, 13, 6, 4, PAL.gold.shadow);
+  px.ellipse(20, 12, 5, 3, PAL.gold.base);
+  px.ellipse(19, 11, 3, 2, PAL.gold.light);
+  px.rect(19, 6, 3, 5, PAL.gold.base);
+  px.rect(19, 6, 3, 1, PAL.gold.light);
+  px.rect(18, 4, 5, 2, PAL.gold.base);
+  px.rect(18, 4, 5, 1, PAL.gold.hi);
+  // condenser coil snaking down to the moonstone catch basin
+  px.line(22, 7, 26, 10, PAL.gold.base);
+  px.line(26, 10, 24, 13, PAL.gold.shadow);
+  px.rect(23, 16, 7, 2, PAL.stone.shadow);
+  px.ellipse(26, 16, 3, 1, PAL.moon.base);
+  px.px(26, 16, PAL.moon.hi);
+  px.px(25, 16, PAL.moon.light);
+  px.px(27, 16, PAL.moon.light);
+  // furnace mouth glowing cold moon-light
+  px.rect(10, 22, 6, 7, PAL.timber.deep);
+  px.rect(11, 23, 4, 5, PAL.moon.shadow);
+  px.px(13, 25, PAL.moon.hi);
+  px.px(13, 26, PAL.moon.base);
+  // team banner on the wall
+  px.rect(24, 19, 3, 6, teamRamp(team).base);
+  px.rect(24, 19, 3, 1, teamTrim(team));
   px.outline();
 }
 
@@ -352,7 +393,8 @@ export const BUILDING_DRAWERS: Record<string, (px: Px, team: number) => void> = 
   shadowhall: drawShadowHall,
   moonshrine: drawMoonShrine,
   thornspire: drawThornSpire,
-  moonwell: drawMoonWell
+  moonwell: drawMoonWell,
+  distillery: drawDistillery
 };
 
 export function drawBuilding(px: Px, typeId: string, team: number): void {
