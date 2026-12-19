@@ -87,7 +87,9 @@ Everything is data-first; the registries in `src/data/index.ts` pick it up autom
    label, set `cardLabel` — the grid prints `cellLabel(def)`, tooltips keep the full `name`.
    Ability numbers (`castRange`, `radius`, `damage`, `heal`, `duration`, `auto`) live only on the
    `AbilityDef`; effects and cards read them, never a copy. UI text resolves ids through
-   `contentName`/`cellName` in `src/data/inspect.ts`.
+   `contentName`/`cellName` in `src/data/inspect.ts`. A unit casts only the ability ids listed in
+   its `abilities` array: the command card shows one cell per ability id across the selection and
+   each cell always casts through the owning selected unit.
 2. **Art**: add a drawer to `UNIT_DRAWERS` / `BUILDING_DRAWERS` in `src/art/` (16px art baked ×2,
    1px outline, contact shadow, team colour blocks) and an icon glyph in `src/art/icons.ts`.
    UI chrome textures are baked once by `drawUiTextures` in `src/art/ui.ts`.

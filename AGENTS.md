@@ -95,7 +95,11 @@ never when the code merely compiles.
 - **Ability balance lives on `AbilityDef`**: `castRange` (caster→target point), `radius` (blast /
   click slop), `damage`, `heal`, `duration` and `auto`. `World.castAbility` validates range and
   target *before* consuming the cooldown and returns an error string; effect bodies and cards read
-  the def, never a copied constant.
+  the def, never a copied constant. **Ownership is registry data**: a unit casts only the ability
+  ids in its `def.abilities`; `castAbility` rejects non-owners with `<Unit> cannot cast <Ability>`
+  and consumes nothing, and the command card, `startAbility`, `tryAbility` and `drawTargeting`
+  all resolve the caster through `GameScene.selectedUnitForAbility(abilityId)` — the first
+  selected owner of that id. No generic first-caster helper returns.
 - **Support units are the `support` tag**, never a damage value: upgrades can add damage to a
   caster without turning it into a skirmisher. Tag-gated rules (no chase, autocast mend) read
   `def.tags`.
