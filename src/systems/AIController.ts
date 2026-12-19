@@ -1,6 +1,7 @@
 import { Team, WORLD_W, WORLD_H } from '../config';
 import type { World } from '../world/World';
 import { buildingDef, unitDef, factionDef } from '../data';
+import { mulberry32 } from '../utils/rng';
 
 /**
  * Enemy commander. Reads the faction's AI profile: worker curve,
@@ -13,10 +14,12 @@ export class AIController {
   private readonly team: Team;
   private decisionTimer = 1;
   private waveCooldown = 25;
+  private readonly rng: () => number;
 
   constructor(world: World, team: Team = Team.Enemy) {
     this.world = world;
     this.team = team;
+    this.rng = mulberry32(world.seed ^ 0x5f3759df);
   }
 
   private get ai() { return factionDef(this.world.factionOf(this.team)).ai; }
@@ -76,12 +79,26 @@ export class AIController {
       w.queueUnit(keep, 'worker');
     }
 
-    // Idle workers → nearest gold mine
+    // Idle workers → nearest gold mine, but never off a construction site:
+    // a builder pulled mid-site freezes the site at zero builders
+    const sites = blds.filter(b => b.underConstruction);
     for (const wk of workers) {
-      if (wk.state === 'idle' && wk.carry === 0 && wk.harvestPhase === 'idle') {
-        const mineTile = w.nearestGoldMine(wk);
-        if (mineTile) w.commandHarvest([wk], mineTile.x, mineTile.y);
-      }
+      if (wk.state !== 'idle' || wk.carry !== 0 || wk.harvestPhase !== 'idle') continue;
+      if (sites.some(s => Math.hypot(wk.x - s.x, wk.y - s.y) < 96)) continue;
+      const mineTile = w.nearestGoldMine(wk);
+      if (mineTile) w.commandHarvest([wk], mineTile.x, mineTile.y);
+    }
+
+    // Re-dispatch builders onto stalled sites: workers pulled away for any
+    // reason must not leave a site frozen at zero builders forever
+    for (const b of blds) {
+      if (!b.underConstruction || b.buildersHere > 0) continue;
+      const ws = workers
+        .filter(u => u.state !== 'attack')
+        .sort((a, c) =>
+          Math.hypot(a.x - b.x, a.y - b.y) - Math.hypot(c.x - b.x, c.y - b.y))
+        .slice(0, 2);
+      if (ws.length) w.commandMove(ws, b.x, b.y);
     }
 
     // Infrastructure from the build order (one raise per decision)
@@ -177,7 +194,8 @@ export class AIController {
     return n;
   }
 
-  /** Highest-weight mix entry this faction can currently train. */
+  /** Weighted-random mix entry this faction can currently train, so the
+   *  roster rotates instead of always spamming the heaviest unit. */
   private preferredUnit(): string | null {
     const w = this.world;
     const trainable = w.buildingsOf(this.team)
@@ -188,14 +206,19 @@ export class AIController {
         return !d.tags.includes('harvest') && !d.tags.includes('hero') &&
           (!d.nightOnly || w.dayNight.isNight);
       });
-    let best: { id: string; weight: number } | null = null;
+    const matchOf = (entry: { id: string }): string | undefined =>
+      trainable.find(id => id === entry.id || unitDef(id).tags.includes(entry.id));
+    let total = 0;
+    for (const entry of this.ai.unitMix) if (matchOf(entry)) total += entry.weight;
+    if (total <= 0) return null;
+    let roll = this.rng() * total;
     for (const entry of this.ai.unitMix) {
-      const match = trainable.some(id => id === entry.id || unitDef(id).tags.includes(entry.id));
-      if (!match) continue;
-      if (!best || entry.weight > best.weight) best = entry;
+      const pick = matchOf(entry);
+      if (!pick) continue;
+      roll -= entry.weight;
+      if (roll <= 0) return pick;
     }
-    if (!best) return null;
-    return trainable.find(id => id === best!.id || unitDef(id).tags.includes(best!.id)) ?? null;
+    return null;
   }
 
   private waveSize(): number {

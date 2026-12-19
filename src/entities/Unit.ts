@@ -284,8 +284,10 @@ export class Unit extends Entity {
     const step = this.speedNow() * dt;
     // forgiving consumption: in crowds the separation push can exceed the move
     // step, so consume a waypoint within a small radius instead of requiring
-    // exact arrival (else units deadlock orbiting their goal)
-    const reach = this.path.length === 1 ? Math.max(step, 10) : Math.max(step, 4);
+    // exact arrival (else units deadlock orbiting their goal). Intermediate
+    // waypoints use the same generous radius: two units funnelled through one
+    // chokepoint tile orbit it forever at a 4px radius.
+    const reach = Math.max(step, this.path.length === 1 ? 10 : 12);
     if (d <= reach) {
       this.x = wp.x;
       this.y = wp.y;

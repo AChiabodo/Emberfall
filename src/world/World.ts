@@ -77,8 +77,11 @@ export class World {
   private wasNight = false;
   private listeners = new Map<string, Array<(p: unknown) => void>>();
 
+  readonly seed: number;
+
   constructor(scene: Phaser.Scene, host: WorldHost, seed: number, skipSpawn = false,
     playerFaction = 'ash', enemyFaction = 'coven') {
+    this.seed = seed;
     this.scene = scene;
     this.host = host;
     this.playerFaction = playerFaction;
