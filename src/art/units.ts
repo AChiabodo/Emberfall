@@ -176,13 +176,200 @@ function drawHero(px: Px, team: number): void {
   px.outline();
 }
 
+function drawTemplar(px: Px, team: number): void {
+  const t = teamRamp(team);
+  px.contact(8, 14, 5, 2);
+  legs(px, PAL.steel);
+  // bulkier plate body with pauldrons and a team tabard
+  px.rampRect(4, 6, 8, 5, PAL.steel);
+  px.rect(4, 6, 2, 2, PAL.steel.light);
+  px.rect(10, 6, 2, 2, PAL.steel.light);
+  px.rect(6, 6, 4, 5, t.base);
+  px.rect(6, 6, 4, 1, t.light);
+  px.rect(4, 10, 8, 1, PAL.steel.shadow);
+  // great helm: tall dome, vertical sight slit, team crest
+  px.rect(6, 0, 4, 5, PAL.steel.base);
+  px.rect(6, 0, 4, 1, PAL.steel.light);
+  px.rect(7, 2, 1, 3, PAL.timber.deep);
+  px.px(8, 0, t.light);
+  // tower shield left, long sword right
+  px.rampRect(2, 5, 3, 7, t);
+  px.rect(2, 5, 1, 7, t.light);
+  px.px(3, 8, PAL.gold.base);
+  px.line(13, 1, 13, 9, PAL.steel.hi);
+  px.px(12, 1, PAL.steel.light);
+  px.rect(12, 9, 3, 1, PAL.gold.base);
+  px.px(13, 10, PAL.timber.base);
+  px.outline();
+}
+
+function drawPriest(px: Px, team: number): void {
+  const t = teamRamp(team);
+  px.contact(8, 14, 4, 2);
+  // bone-white robe with team stole and hood-down head
+  px.tri(4, 14, 8, 4, 12, 14, PAL.bone);
+  px.rect(5, 8, 6, 6, PAL.bone);
+  px.rect(7, 6, 2, 8, t.base);
+  px.rect(7, 6, 2, 1, t.light);
+  px.rect(6, 2, 4, 3, PAL.skin.base);
+  px.rect(6, 1, 4, 1, PAL.bone);
+  px.px(8, 3, PAL.timber.deep);
+  // raised censer staff with a glowing ember tip
+  px.line(12, 4, 12, 12, PAL.timber.base);
+  px.px(12, 3, PAL.gold.hi);
+  px.px(11, 3, PAL.gold.base);
+  px.px(13, 3, PAL.gold.base);
+  px.px(12, 2, PAL.gold.light);
+  px.px(6, 11, PAL.skin.base);
+  px.outline();
+}
+
+function drawEmbercaller(px: Px, team: number): void {
+  const t = teamRamp(team);
+  px.contact(8, 14, 4, 2);
+  // charcoal robe with team hem, hood up
+  px.tri(4, 14, 8, 4, 12, 14, PAL.rock.shadow);
+  px.rect(5, 8, 6, 6, PAL.rock.shadow);
+  px.rect(5, 13, 6, 1, t.base);
+  px.rect(6, 3, 4, 4, PAL.rock.deep);
+  px.rect(6, 3, 4, 1, PAL.rock.shadow);
+  px.rect(7, 5, 2, 2, PAL.rock.deep);
+  px.px(7, 6, PAL.gold.hi);
+  px.px(9, 6, PAL.gold.hi);
+  // staff with a burning ember cluster in the raised hand
+  px.line(12, 5, 12, 13, PAL.timber.base);
+  px.px(11, 4, PAL.gold.base);
+  px.px(12, 3, PAL.gold.hi);
+  px.px(13, 4, PAL.gold.base);
+  px.px(12, 4, 0xf0a05a);
+  px.px(6, 10, PAL.skin.base);
+  px.outline();
+}
+
+function drawCatapult(px: Px, team: number): void {
+  const t = teamRamp(team);
+  px.contact(8, 14, 6, 2);
+  // wheeled A-frame with a throwing arm and a bound bolt
+  px.rect(3, 11, 10, 2, PAL.timber.base);
+  px.rect(3, 11, 10, 1, PAL.timber.light);
+  px.ellipse(4, 13, 2, 2, PAL.timber.deep);
+  px.ellipse(11, 13, 2, 2, PAL.timber.deep);
+  px.px(4, 13, PAL.timber.shadow);
+  px.px(11, 13, PAL.timber.shadow);
+  px.line(5, 11, 8, 5, PAL.timber.base);
+  px.line(11, 11, 8, 5, PAL.timber.base);
+  px.line(8, 5, 13, 2, PAL.timber.light);
+  px.px(13, 1, PAL.steel.light);
+  px.rect(7, 9, 2, 2, t.base);
+  px.px(7, 9, t.light);
+  px.outline();
+}
+
+function drawMoonsinger(px: Px, team: number): void {
+  const t = teamRamp(team);
+  px.contact(8, 14, 4, 2);
+  // pale robe, hood down, crescent harp held upright
+  px.tri(4, 14, 8, 4, 12, 14, PAL.moon.light);
+  px.rect(5, 8, 6, 6, PAL.moon.light);
+  px.rect(6, 12, 4, 2, t.base);
+  px.rect(6, 2, 4, 3, PAL.skin.base);
+  px.rect(6, 1, 4, 1, PAL.moon.base);
+  px.px(8, 3, PAL.timber.deep);
+  // crescent on a staff: two offset circles read as a moon blade
+  px.line(12, 4, 12, 13, PAL.timber.base);
+  px.ellipse(12, 4, 2.5, 2.5, PAL.moon.base);
+  px.ellipse(13, 3, 2, 2, PAL.rock.deep);
+  px.px(11, 3, PAL.moon.hi);
+  px.px(6, 10, PAL.skin.base);
+  px.outline();
+}
+
+function drawDreadbrute(px: Px, team: number): void {
+  const t = teamRamp(team);
+  px.contact(8, 14, 6, 2);
+  // hunched monstrous bulk: huge shoulders, tiny head, moonlit eyes
+  px.ellipse(8, 9, 6, 5, PAL.rock.shadow);
+  px.ellipse(8, 7, 5, 4, PAL.rock.base);
+  px.rect(4, 6, 3, 4, PAL.rock.base);
+  px.rect(9, 6, 3, 4, PAL.rock.base);
+  px.rect(6, 1, 4, 4, PAL.rock.deep);
+  px.px(6, 3, PAL.moon.hi);
+  px.px(9, 3, PAL.moon.hi);
+  // team hide wrap and claws
+  px.rect(6, 8, 4, 2, t.base);
+  px.rect(6, 8, 4, 1, t.light);
+  px.px(3, 12, PAL.bone);
+  px.px(4, 13, PAL.bone);
+  px.px(12, 12, PAL.bone);
+  px.px(11, 13, PAL.bone);
+  px.rect(5, 13, 2, 1, PAL.rock.deep);
+  px.rect(9, 13, 2, 1, PAL.rock.deep);
+  px.outline();
+}
+
+function drawHexmother(px: Px, team: number): void {
+  const t = teamRamp(team);
+  px.contact(8, 14, 5, 2);
+  // tall robed hero: hood, crescent circlet, floating moon orb at her side
+  px.tri(4, 14, 8, 3, 12, 14, PAL.rock.deep);
+  px.rect(5, 7, 6, 7, PAL.rock.deep);
+  px.rect(6, 2, 4, 4, PAL.rock.shadow);
+  px.px(7, 1, PAL.rock.shadow);
+  px.px(8, 1, PAL.rock.shadow);
+  px.rect(6, 2, 4, 1, t.base);
+  px.px(6, 1, PAL.moon.hi);
+  px.px(9, 1, PAL.moon.hi);
+  px.rect(7, 4, 2, 2, PAL.rock.deep);
+  px.px(7, 5, PAL.moon.hi);
+  px.px(9, 5, PAL.moon.hi);
+  px.rect(5, 10, 6, 1, t.base);
+  px.px(8, 10, PAL.bone);
+  // orb: bright core with a dim halo ring
+  px.ellipse(13, 8, 2, 2, PAL.moon.base);
+  px.px(13, 8, PAL.moon.hi);
+  px.px(11, 8, PAL.moon.light);
+  px.px(13, 6, PAL.moon.light);
+  px.outline();
+}
+
+function drawMoonmender(px: Px, team: number): void {
+  const t = teamRamp(team);
+  px.contact(8, 14, 4, 2);
+  // hooded mender: dark robe, crescent emblem, glowing open hands
+  px.tri(4, 14, 8, 4, 12, 14, PAL.rock.shadow);
+  px.rect(5, 8, 6, 6, PAL.rock.shadow);
+  px.rect(6, 3, 4, 4, PAL.rock.deep);
+  px.rect(6, 3, 4, 1, PAL.rock.shadow);
+  px.rect(7, 5, 2, 2, PAL.rock.deep);
+  px.px(7, 6, PAL.moon.light);
+  px.px(9, 6, PAL.moon.light);
+  // crescent emblem on the chest
+  px.ellipse(8, 10, 2, 2, PAL.moon.base);
+  px.px(9, 9, PAL.rock.shadow);
+  px.rect(5, 13, 6, 1, t.base);
+  // open hands pouring light
+  px.px(5, 11, PAL.moon.hi);
+  px.px(10, 11, PAL.moon.hi);
+  px.px(6, 12, PAL.moon.light);
+  px.px(9, 12, PAL.moon.light);
+  px.outline();
+}
+
 /** drawer per unit id; texture gen iterates the registry, never an enum */
 export const UNIT_DRAWERS: Record<string, (px: Px, team: number) => void> = {
   worker: drawWorker,
   guard: drawGuard,
   archer: drawArcher,
   nightshade: drawNightShade,
-  warden: drawHero
+  warden: drawHero,
+  templar: drawTemplar,
+  priest: drawPriest,
+  embercaller: drawEmbercaller,
+  catapult: drawCatapult,
+  moonsinger: drawMoonsinger,
+  dreadbrute: drawDreadbrute,
+  hexmother: drawHexmother,
+  moonmender: drawMoonmender
 };
 
 export function drawUnit(px: Px, typeId: string, team: number): void {

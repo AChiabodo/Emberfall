@@ -15,30 +15,38 @@ export const FACTIONS: Record<string, FactionDef> = {
       buildOrder: [
         { id: 'barracks', atTime: 25, reserve: 120, count: 1 },
         { id: 'range', atTime: 70, reserve: 120, count: 1 },
+        { id: 'forge', atTime: 55, reserve: 100, count: 1 },
         { id: 'tower', atTime: 110, reserve: 200, count: 2 }
       ],
-      unitMix: [{ id: 'guard', weight: 2 }, { id: 'archer', weight: 1 }],
-      raidUnit: 'nightshade', raidMoonReserve: 0,
+      unitMix: [
+        { id: 'guard', weight: 3 }, { id: 'archer', weight: 2 },
+        { id: 'templar', weight: 2 }, { id: 'catapult', weight: 1 }
+      ],
+      raidUnit: null, raidMoonReserve: 0,
       heroUnit: 'warden', heroAfter: 130,
-      researchOrder: [],
+      researchOrder: ['iron-edges', 'iron-mail', 'iron-edges-2', 'dawn-torches', 'warden-oath'],
       aggression: 1, passiveUntil: 0
     }
   },
   coven: {
-    id: 'coven', name: 'Night Coven', team: 1, keepId: 'keep',
+    id: 'coven', name: 'Night Coven', team: 1, keepId: 'covenkeep',
     blurb: 'Raiders of the dark. They strike when the torches go out.',
     ai: {
       workerTarget: t => Math.min(10, 5 + Math.floor(t / 45)),
       buildOrder: [
-        { id: 'barracks', atTime: 25, reserve: 120, count: 1 },
-        { id: 'range', atTime: 70, reserve: 120, count: 1 },
-        { id: 'tower', atTime: 110, reserve: 200, count: 2 }
+        { id: 'shadowhall', atTime: 25, reserve: 120, count: 1 },
+        { id: 'moonshrine', atTime: 55, reserve: 120, count: 1 },
+        { id: 'moonwell', atTime: 90, reserve: 60, count: 1 },
+        { id: 'thornspire', atTime: 110, reserve: 200, count: 2 }
       ],
-      unitMix: [{ id: 'guard', weight: 2 }, { id: 'archer', weight: 1 }],
+      unitMix: [
+        { id: 'nightshade', weight: 3 }, { id: 'moonsinger', weight: 2 },
+        { id: 'dreadbrute', weight: 2 }, { id: 'moonmender', weight: 1 }
+      ],
       raidUnit: 'nightshade', raidMoonReserve: 0,
-      heroUnit: 'warden', heroAfter: 130,
-      researchOrder: [],
-      aggression: 1, passiveUntil: 0
+      heroUnit: 'hexmother', heroAfter: 130,
+      researchOrder: ['night-sprint', 'moon-ritual', 'moon-tithe', 'moon-ritual-2'],
+      aggression: 1.2, passiveUntil: 0
     }
   }
 };

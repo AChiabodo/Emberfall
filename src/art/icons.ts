@@ -57,6 +57,69 @@ const BUILDING_ICONS: Record<string, (px: Px) => void> = {
     px.rect(9, 3, 2, 2, PAL.stone.base);
     px.rect(5, 5, 6, 1, PAL.stone.shadow);
     px.rect(7, 8, 2, 3, PAL.rock.deep);
+  },
+  forge: px => {
+    px.rect(4, 8, 9, 6, PAL.stone.base);
+    px.tri(3, 8, 8, 4, 13, 8, PAL.roof.base);
+    px.rect(10, 3, 3, 5, PAL.stone.shadow);
+    px.px(11, 2, PAL.gold.hi);
+    px.rect(6, 10, 4, 4, PAL.timber.deep);
+    px.px(7, 12, PAL.gold.base);
+    px.px(8, 11, 0xf0a05a);
+  },
+  ballistatower: px => {
+    px.rect(6, 6, 4, 8, PAL.stone.base);
+    px.rect(5, 4, 2, 2, PAL.stone.base);
+    px.rect(9, 4, 2, 2, PAL.stone.base);
+    px.line(3, 2, 13, 2, PAL.timber.base);
+    px.px(3, 1, PAL.steel.light);
+    px.px(13, 1, PAL.steel.light);
+    px.px(8, 1, PAL.gold.base);
+    px.rect(7, 9, 2, 3, PAL.rock.deep);
+  },
+  covenkeep: px => {
+    px.rect(4, 5, 3, 9, PAL.rock.base);
+    px.rect(9, 5, 3, 9, PAL.rock.base);
+    px.rect(3, 3, 2, 2, PAL.rock.base);
+    px.rect(6, 3, 2, 2, PAL.rock.base);
+    px.rect(8, 3, 2, 2, PAL.rock.base);
+    px.rect(11, 3, 2, 2, PAL.rock.base);
+    px.rect(6, 8, 4, 6, PAL.rock.shadow);
+    px.rect(7, 10, 2, 4, PAL.timber.deep);
+    px.tri(6, 7, 8, 4, 10, 7, PAL.rock.shadow);
+    px.px(8, 3, PAL.moon.hi);
+  },
+  shadowhall: px => {
+    px.tri(3, 8, 8, 2, 13, 8, PAL.rock.shadow);
+    px.rect(4, 8, 8, 6, PAL.rock.base);
+    px.rect(4, 8, 8, 1, PAL.rock.light);
+    px.rect(7, 10, 2, 4, PAL.timber.deep);
+    px.rect(5, 9, 2, 2, PAL.team1.base);
+  },
+  moonshrine: px => {
+    px.ellipse(8, 11, 6, 3, PAL.stone.shadow);
+    px.ellipse(8, 10, 5, 2, PAL.stone.light);
+    px.rect(7, 4, 2, 6, PAL.rock.shadow);
+    px.ellipse(8, 4, 3, 3, PAL.moon.base);
+    px.ellipse(9, 3, 2, 2, PAL.rock.shadow);
+    px.px(7, 3, PAL.moon.hi);
+  },
+  thornspire: px => {
+    px.rect(6, 5, 4, 9, PAL.rock.shadow);
+    px.rect(5, 3, 6, 2, PAL.rock.deep);
+    px.tri(4, 3, 5, 0, 6, 3, PAL.rock.deep);
+    px.tri(7, 3, 8, 0, 9, 3, PAL.rock.deep);
+    px.tri(10, 3, 11, 0, 12, 3, PAL.rock.deep);
+    px.rect(7, 8, 2, 3, PAL.moon.base);
+  },
+  moonwell: px => {
+    px.rect(4, 8, 8, 5, PAL.stone.shadow);
+    px.rect(4, 8, 8, 2, PAL.stone.light);
+    px.ellipse(8, 9, 3, 1.5, PAL.moon.base);
+    px.px(8, 9, PAL.moon.hi);
+    px.rect(4, 3, 1, 6, PAL.timber.base);
+    px.rect(11, 3, 1, 6, PAL.timber.base);
+    px.rect(4, 3, 8, 1, PAL.timber.light);
   }
 };
 
@@ -71,11 +134,96 @@ const ABILITY_ICONS: Record<string, (px: Px) => void> = {
     px.px(4, 8, PAL.moon.hi);
     px.px(12, 8, PAL.moon.hi);
     px.px(8, 8, PAL.moon.hi);
+  },
+  mend: px => {
+    px.rect(7, 3, 2, 10, PAL.bone);
+    px.rect(3, 7, 10, 2, PAL.bone);
+    px.px(8, 8, 0x9acd5a);
+    px.px(7, 7, 0x9acd5a);
+    px.px(8, 7, 0x9acd5a);
+    px.px(7, 8, 0x9acd5a);
+  },
+  emberlash: px => {
+    px.tri(8, 2, 12, 8, 4, 8, PAL.gold.base);
+    px.ellipse(8, 9, 4, 4, PAL.gold.base);
+    px.ellipse(8, 10, 2, 2, PAL.gold.light);
+    px.px(8, 10, 0xf0a05a);
+    px.px(6, 13, PAL.gold.shadow);
+    px.px(10, 13, PAL.gold.shadow);
+  },
+  nightshroud: px => {
+    px.tri(4, 14, 8, 3, 12, 14, PAL.rock.deep);
+    px.rect(6, 3, 4, 4, PAL.rock.shadow);
+    px.px(7, 5, PAL.moon.hi);
+    px.px(9, 5, PAL.moon.hi);
+    px.ellipse(12, 10, 2, 2, PAL.moon.base);
+    px.px(12, 10, PAL.moon.hi);
   }
 };
 
 /** upgrade glyphs; filled as upgrades are added */
-const UPGRADE_ICONS: Record<string, (px: Px) => void> = {};
+const UPGRADE_ICONS: Record<string, (px: Px) => void> = {
+  'iron-edges': px => {
+    px.line(5, 11, 11, 4, PAL.steel.hi);
+    px.px(12, 3, PAL.steel.hi);
+    px.rect(4, 12, 3, 1, PAL.gold.base);
+    px.px(4, 13, PAL.timber.base);
+  },
+  'iron-edges-2': px => {
+    px.line(4, 10, 10, 3, PAL.steel.hi);
+    px.px(11, 2, PAL.steel.hi);
+    px.line(6, 12, 12, 5, PAL.steel.light);
+    px.rect(3, 11, 3, 1, PAL.gold.base);
+    px.px(8, 13, PAL.gold.light);
+  },
+  'iron-mail': px => {
+    px.rampRect(4, 3, 8, 10, PAL.steel);
+    px.rect(6, 5, 4, 2, PAL.team0.base);
+    px.px(8, 8, PAL.gold.base);
+  },
+  'dawn-torches': px => {
+    px.rect(7, 6, 2, 8, PAL.timber.base);
+    px.px(6, 5, PAL.gold.base);
+    px.px(8, 4, PAL.gold.hi);
+    px.px(10, 5, PAL.gold.base);
+    px.px(8, 5, 0xf0a05a);
+    px.rect(6, 13, 4, 1, PAL.timber.shadow);
+  },
+  'warden-oath': px => {
+    px.tri(8, 2, 13, 8, 8, 14, PAL.moon.base);
+    px.tri(8, 2, 3, 8, 8, 14, PAL.moon.light);
+    px.rect(6, 7, 4, 2, PAL.gold.base);
+    px.px(8, 8, PAL.gold.hi);
+  },
+  'night-sprint': px => {
+    px.rect(4, 8, 6, 3, PAL.timber.base);
+    px.rect(9, 6, 3, 3, PAL.timber.base);
+    px.px(4, 11, PAL.timber.deep);
+    px.line(3, 5, 7, 5, PAL.moon.light);
+    px.line(2, 7, 6, 7, PAL.moon.light);
+  },
+  'moon-ritual': px => {
+    px.tri(8, 2, 13, 8, 8, 14, PAL.moon.base);
+    px.tri(8, 2, 3, 8, 8, 14, PAL.moon.light);
+    px.px(6, 6, PAL.moon.hi);
+    px.px(10, 10, PAL.moon.hi);
+  },
+  'moon-ritual-2': px => {
+    px.tri(8, 2, 13, 8, 8, 14, PAL.moon.base);
+    px.tri(8, 2, 3, 8, 8, 14, PAL.moon.light);
+    px.px(6, 6, PAL.moon.hi);
+    px.px(10, 10, PAL.moon.hi);
+    px.px(8, 8, PAL.moon.hi);
+    px.px(4, 4, PAL.moon.light);
+    px.px(12, 12, PAL.moon.light);
+  },
+  'moon-tithe': px => {
+    px.ellipse(8, 6, 4, 4, PAL.moon.base);
+    px.ellipse(9, 5, 3, 3, PAL.rock.shadow);
+    px.ellipse(8, 12, 4, 2, PAL.gold.base);
+    px.ellipse(7, 11, 2, 1, PAL.gold.hi);
+  }
+};
 
 export function drawIcons(scene: Phaser.Scene): void {
   for (const id of buildingIds()) icon(scene, `cmd_${id}`, BUILDING_ICONS[id] ?? missing);
