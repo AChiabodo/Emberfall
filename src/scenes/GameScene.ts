@@ -11,7 +11,8 @@ import {
 } from '../config';
 import {
   unitDef, buildingDef, abilityDef, upgradeDef, buildingIds,
-  unitCard, buildingCard, upgradeCard, abilityCard, costLine
+  unitCard, buildingCard, upgradeCard, abilityCard, costLine,
+  unitFacts, buildingFacts, type Fact
 } from '../data';
 import { Tooltip, type TooltipSpec } from '../ui/tooltip';
 import { readSave, type SaveGame } from '../save';
@@ -87,7 +88,19 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private phaseBar!: Phaser.GameObjects.Rectangle;
   private selPortrait!: Phaser.GameObjects.Image;
   private selName!: Phaser.GameObjects.Text;
-  private selInfo!: Phaser.GameObjects.Text;
+  private selSub!: Phaser.GameObjects.Text;
+  private selHpBg!: Phaser.GameObjects.Rectangle;
+  private selHpFill!: Phaser.GameObjects.Rectangle;
+  private selHpText!: Phaser.GameObjects.Text;
+  private selStatus!: Phaser.GameObjects.Text;
+  private selFactL: Phaser.GameObjects.Text[] = [];
+  private selFactV: Phaser.GameObjects.Text[] = [];
+  private selNote!: Phaser.GameObjects.Text;
+  private selTail!: Phaser.GameObjects.Text;
+  private selPips: Phaser.GameObjects.Image[] = [];
+  private selQueuePips: Phaser.GameObjects.Rectangle[] = [];
+  private selQueueBar!: Phaser.GameObjects.Rectangle;
+  private selPanelSig = '';
   private cmdButtons: Phaser.GameObjects.GameObject[] = [];
   private cmdSig = '';
   private cmdPage = 0;
@@ -168,6 +181,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.tooltip?.destroy();
     this.tooltip = undefined;
     this.selSig = '';
+    this.selPanelSig = '';
 
     this.mission = missionById(data?.mission ?? data?.save?.mission ?? '') ?? undefined;
     this.worldSeed = data?.save ? data.save.seed
@@ -937,17 +951,56 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       fontFamily: BODY_FONT, fontSize: '12px', color: UI_COLOR.dim, wordWrap: { width: 528 }
     }).setOrigin(0, 0).setScrollFactor(0).setDepth(20002);
 
-    // selection portrait in its framed recess
+    // --- selection panel: portrait, rank pips, structured info column ---
     this.add.image(56, 636, 'ui_portrait').setScrollFactor(0).setDepth(20002);
     this.selPortrait = this.add.image(56, 636, 'unit_0_0')
       .setScrollFactor(0).setDepth(20003).setVisible(false);
-    this.selName = this.add.text(100, 576, '', {
+    for (let i = 0; i < 3; i++) {
+      this.selPips.push(this.add.image(44 + i * 12, 684, 'icon_rank')
+        .setScrollFactor(0).setDepth(20004).setVisible(false));
+    }
+    this.selName = this.add.text(100, 572, '', {
       fontFamily: BODY_FONT, fontSize: '15px', fontStyle: 'bold', color: UI_COLOR.text
     }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20003);
-    this.selInfo = this.add.text(100, 592, '', {
-      fontFamily: BODY_FONT, fontSize: '12px', color: UI_COLOR.body,
-      wordWrap: { width: 456 }
-    }).setOrigin(0, 0).setScrollFactor(0).setDepth(20002);
+    this.selSub = this.add.text(100, 588, '', {
+      fontFamily: BODY_FONT, fontSize: '11px', color: UI_COLOR.dim
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20003);
+    this.selHpBg = this.add.rectangle(328, 600, 456, 8, PAL.uiPanelDeep)
+      .setScrollFactor(0).setDepth(20003).setStrokeStyle(1, PAL.uiGoldDim);
+    this.selHpFill = this.add.rectangle(100, 600, 456, 8, PAL.good)
+      .setOrigin(0, 0.5).setScrollFactor(0).setDepth(20004);
+    this.selHpText = this.add.text(556, 614, '', {
+      fontFamily: BODY_FONT, fontSize: '11px', color: UI_COLOR.body
+    }).setOrigin(1, 0.5).setScrollFactor(0).setDepth(20003);
+    this.selStatus = this.add.text(100, 614, '', {
+      fontFamily: BODY_FONT, fontSize: '11px', color: UI_COLOR.dim
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20003);
+    // fact grid: two columns of label/value pairs on a 16px rhythm
+    const factPos = [[100, 168], [328, 396]] as const;
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 2; col++) {
+        const [lx, vx] = factPos[col];
+        this.selFactL.push(this.add.text(lx, 622 + row * 16, '', {
+          fontFamily: BODY_FONT, fontSize: '11px', color: UI_COLOR.dim
+        }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20003));
+        this.selFactV.push(this.add.text(vx, 622 + row * 16, '', {
+          fontFamily: BODY_FONT, fontSize: '11px', color: UI_COLOR.text
+        }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20003));
+      }
+    }
+    this.selNote = this.add.text(100, 668, '', {
+      fontFamily: BODY_FONT, fontSize: '11px', color: UI_COLOR.body,
+      wordWrap: { width: 456 }, maxLines: 2
+    }).setOrigin(0, 0).setScrollFactor(0).setDepth(20003);
+    for (let i = 0; i < 5; i++) {
+      this.selQueuePips.push(this.add.rectangle(104 + i * 12, 699, 8, 8, PAL.uiGoldDim)
+        .setScrollFactor(0).setDepth(20004).setVisible(false));
+    }
+    this.selQueueBar = this.add.rectangle(170, 699, 120, 6, PAL.moon.light)
+      .setOrigin(0, 0.5).setScrollFactor(0).setDepth(20004).setVisible(false);
+    this.selTail = this.add.text(300, 699, '', {
+      fontFamily: BODY_FONT, fontSize: '11px', color: UI_COLOR.gold
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20003);
 
     // --- minimap in its carved frame ---
     if (this.textures.exists('minimap')) this.textures.remove('minimap');
@@ -1006,63 +1059,166 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
   }
 
+  /** strings currently shown in the selection block, for eval audits */
+  selectionLines(): string[] {
+    const out: string[] = [];
+    const push = (t?: Phaser.GameObjects.Text): void => {
+      if (t && t.visible && t.text) out.push(t.text);
+    };
+    push(this.selName); push(this.selSub); push(this.selHpText); push(this.selStatus);
+    for (let i = 0; i < this.selFactL.length; i++) {
+      if (this.selFactL[i].visible && this.selFactL[i].text) {
+        out.push(`${this.selFactL[i].text} ${this.selFactV[i].text}`);
+      }
+    }
+    push(this.selNote); push(this.selTail);
+    return out;
+  }
+
   private refreshSelectionInfo(): void {
     const sel = this.selected;
-    const sig = sel.map(e => e.id).join(',');
-    if (sig !== this.selSig) {
-      this.selSig = sig;
+    const idSig = sel.map(e => e.id).join(',');
+    if (idSig !== this.selSig) {
+      this.selSig = idSig;
       this.tooltip?.hide();
     }
     if (!sel.length) {
-      this.selPortrait.setVisible(false);
-      this.selName.setText('');
-      this.selInfo.setText('');
+      this.clearSelectionPanel();
       return;
     }
-    this.selPortrait.setVisible(true);
+    const sig = this.panelSig(sel);
+    if (sig === this.selPanelSig) return;
+    this.selPanelSig = sig;
+
     const e = sel[0];
+    this.selPortrait.setVisible(true);
     this.selPortrait.setTexture(e.sprite.texture.key);
     const texSize = Math.max(e.sprite.width, e.sprite.height);
-    this.selPortrait.setScale(Math.min(1.4, 52 / texSize));
+    this.selPortrait.setScale(Math.min(1.4, 56 / texSize));
+    if (e.kind === 'building') this.fillBuildingPanel(e as Building, sel.length);
+    else this.fillUnitPanel(e as Unit, sel.length);
+  }
 
+  private clearSelectionPanel(): void {
+    this.selPanelSig = '';
+    this.selPortrait.setVisible(false);
+    for (const p of this.selPips) p.setVisible(false);
+    for (const p of this.selQueuePips) p.setVisible(false);
+    this.selQueueBar.setVisible(false);
+    for (const o of [this.selName, this.selSub, this.selHpText, this.selStatus,
+      this.selNote, this.selTail, ...this.selFactL, ...this.selFactV]) o.setText('');
+    this.selHpFill.setVisible(false);
+    this.selHpBg.setVisible(false);
+  }
+
+  private panelSig(sel: Entity[]): string {
+    const e = sel[0];
+    const parts: string[] = [
+      String(sel.length), String(e.id), String(Math.ceil(e.hp)), e.kind,
+      String(this.world.upgrades[0].size), String(this.world.upgrades[1].size)
+    ];
     if (e.kind === 'building') {
       const b = e as Building;
-      this.selName.setText(b.def.name + (b.underConstruction ? ' (rising…)' : ''));
-      const techs = this.world.upgradesFor(b.team)
-        .filter(up => b.def.researches.includes(up.id))
-        .map(up => up.name);
-      this.selInfo.setText(
-        `HP ${Math.ceil(b.hp)}/${b.maxHp}` +
-        (b.underConstruction
-          ? `\n${b.buildersHere > 0 ? `Workers on site: ${b.buildersHere}` : 'Needs workers on site!'}`
-          : '') +
-        (b.research
-          ? `\nResearching ${b.research.id === '__tier' ? 'tier upgrade' : upgradeDef(b.research.id).name} ` +
-            `${Math.ceil(b.research.progress)}/${b.research.time}s`
-          : '') +
-        (b.queue.length ? `\nQueue: ${b.queue.length}` : '') +
-        (b.rally ? '\nRally set' : '') +
-        (techs.length ? `\nTechs: ${techs.join(', ')}` : '')
-      );
+      parts.push(b.underConstruction ? 'c' : 'f', String(b.buildersHere),
+        b.research ? `${b.research.id}${Math.ceil(b.research.progress)}` : '',
+        b.queue.join(','), String(Math.floor(b.trainProgress * 20)), b.rally ? '1' : '0');
     } else {
       const u = e as Unit;
-      const rank = u.rank();
-      this.selName.setText(sel.length > 1 ? `${sel.length} ${u.def.name}s` : u.def.name);
-      this.selInfo.setText(
-        `HP ${Math.ceil(u.hp)}/${u.maxHp}` +
-        (rank ? `\n${rank.name} — ${u.xp} xp` : '') +
-        (u.isWorker
-          ? `\n${u.harvestPhase === 'mining' ? 'Mining gold'
-            : u.harvestPhase === 'toDrop' ? 'Hauling to drop-off'
-            : u.harvestPhase === 'toMine' ? 'Heading to gold' : 'Idle'}`
-          : '') +
-        (u.carry ? `\nCarrying ${u.carry}g` : '') +
-        u.def.abilities.map(a => {
-          const cd = u.abilityCooldowns[a] ?? 0;
-          return `\n${abilityDef(a).name}: ${cd > 0 ? `${Math.ceil(cd)}s` : 'ready'}`;
-        }).join('')
-      );
+      parts.push(String(u.xp), u.harvestPhase, String(u.carry),
+        u.buff && u.buff.until > this.world.time ? String(Math.ceil(u.buff.until)) : '',
+        u.def.abilities.map(a => String(Math.ceil(u.abilityCooldowns[a] ?? 0))).join(','));
     }
+    return parts.join('|');
+  }
+
+  private setFacts(facts: Fact[]): void {
+    for (let i = 0; i < 6; i++) {
+      const f = facts[i];
+      const l = this.selFactL[i];
+      const v = this.selFactV[i];
+      l.setText(f ? f.label : '');
+      v.setText(f ? f.value : '');
+      l.setVisible(!!f);
+      v.setVisible(!!f);
+    }
+  }
+
+  private setHp(hp: number, max: number): void {
+    this.selHpBg.setVisible(true);
+    this.selHpFill.setVisible(true);
+    const pct = Math.max(0, Math.min(1, hp / max));
+    this.selHpFill.setScale(Math.max(0.001, pct), 1);
+    this.selHpFill.setFillStyle(pct > 0.5 ? PAL.good : pct > 0.25 ? PAL.amber : PAL.warn);
+    this.selHpText.setText(`HP ${Math.ceil(hp)}/${Math.round(max)}`);
+  }
+
+  private fillUnitPanel(u: Unit, count: number): void {
+    const live = u.statsNow();
+    const rank = u.rank();
+    this.selName.setText(count > 1 ? `${count} ${u.def.name}s` : u.def.name);
+    this.selSub.setText(`${u.def.role} · ${costLine(u.def.cost)} · ${u.def.trainTime}s`);
+    this.setHp(u.hp, u.maxHp);
+    const status: string[] = [];
+    if (u.isWorker) {
+      status.push(u.harvestPhase === 'mining' ? 'Mining gold'
+        : u.harvestPhase === 'toDrop' ? 'Hauling to drop-off'
+        : u.harvestPhase === 'toMine' ? 'Heading to gold' : 'Idle');
+      if (u.carry) status.push(`Carrying ${u.carry}g`);
+    }
+    if (u.buff && u.buff.until > this.world.time) status.push('Night Shroud active');
+    this.selStatus.setText(status.join(' · '));
+    this.setFacts(unitFacts(u.def, live));
+    this.selNote.setText(`${u.def.blurb} ${u.def.notes}`);
+    const tail: string[] = [];
+    if (rank) tail.push(`${rank.name} — ${u.xp} xp`);
+    for (const a of u.def.abilities) {
+      const cd = u.abilityCooldowns[a] ?? 0;
+      tail.push(`${abilityDef(a).name}: ${cd > 0 ? `${Math.ceil(cd)}s` : 'ready'}`);
+    }
+    this.selTail.setX(100);
+    this.selTail.setText(tail.join(' · '));
+    for (let i = 0; i < 3; i++) this.selPips[i].setVisible(rank !== null && i < rank.rank);
+    for (const p of this.selQueuePips) p.setVisible(false);
+    this.selQueueBar.setVisible(false);
+  }
+
+  private fillBuildingPanel(b: Building, _count: number): void {
+    void _count;
+    this.selName.setText(b.def.name + (b.underConstruction ? ' (rising…)' : ''));
+    this.selSub.setText(`${b.def.role} · ${b.def.size}×${b.def.size} · sight ${b.def.sight}`);
+    this.setHp(b.hp, b.maxHp);
+    if (b.underConstruction) {
+      this.selStatus.setText(b.buildersHere > 0
+        ? `Workers on site: ${b.buildersHere}` : 'Needs workers on site!');
+    } else if (b.research) {
+      const name = b.research.id === '__tier' ? 'tier upgrade' : upgradeDef(b.research.id).name;
+      this.selStatus.setText(`Researching ${name} ${Math.ceil(b.research.progress)}/${b.research.time}s`);
+    } else {
+      this.selStatus.setText('');
+    }
+    this.setFacts(buildingFacts(b.def));
+    const lists: string[] = [];
+    if (b.def.trains.length) lists.push(`Trains: ${b.def.trains.join(', ')}`);
+    if (b.def.researches.length) lists.push(`Researches: ${b.def.researches.join(', ')}`);
+    this.selNote.setText(lists.join(' · '));
+    // queue pips + training progress bar
+    for (let i = 0; i < 5; i++) {
+      this.selQueuePips[i].setVisible(i < b.queue.length);
+      this.selQueuePips[i].setFillStyle(i < b.queue.length ? PAL.uiGold : PAL.uiGoldDim);
+    }
+    this.selQueueBar.setVisible(b.queue.length > 0);
+    if (b.queue.length) {
+      this.selQueueBar.setScale(Math.max(0.001, b.trainProgress), 1);
+    }
+    const tail: string[] = [];
+    if (b.rally) tail.push('Rally set');
+    const techs = this.world.upgradesFor(b.team)
+      .filter(up => b.def.researches.includes(up.id)).map(up => up.name);
+    if (techs.length) tail.push(`Techs: ${techs.join(', ')}`);
+    if (b.research) tail.push(`${Math.ceil(b.research.progress)}/${b.research.time}s`);
+    this.selTail.setX(300);
+    this.selTail.setText(tail.join(' · '));
+    for (const p of this.selPips) p.setVisible(false);
   }
 
   private refreshCommandCard(): void {
