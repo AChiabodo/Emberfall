@@ -594,16 +594,37 @@ export class World {
     this.projectiles.push(new Projectile(this, x, y, target, damage, team, source));
   }
 
-  /** Fire a unit's ability at a world point (point mode) or on self. */
-  castAbility(u: Unit, abilityId: string, wx: number, wy: number): boolean {
-    if (!u.alive) return false;
+  /**
+   * Fire a unit's ability at a world point (point mode) or on self.
+   * Same convention as queueUnit/startResearch: an error string on
+   * rejection (cooldown is not consumed), null on success.
+   */
+  castAbility(u: Unit, abilityId: string, wx: number, wy: number): string | null {
+    if (!u.alive) return 'The caster has fallen';
     const def = abilityDef(abilityId);
-    if ((u.abilityCooldowns[abilityId] ?? 0) > 0) return false;
-    u.abilityCooldowns[abilityId] = def.cooldown;
+    if ((u.abilityCooldowns[abilityId] ?? 0) > 0) return `${def.name} is still recharging`;
+    if (def.mode !== 'self' &&
+      Phaser.Math.Distance.Between(u.x, u.y, wx, wy) > (def.castRange ?? 0)) {
+      return `${def.name} is out of range`;
+    }
+    let target: Unit | null = null;
+    if (def.mode === 'unit') {
+      let bd = def.radius ?? 0;
+      for (const a of this.unitsOf(u.team)) {
+        if (!a.alive) continue;
+        const d = Phaser.Math.Distance.Between(wx, wy, a.x, a.y);
+        if (d <= bd) { bd = d; target = a; }
+      }
+      if (!target) return `${def.name} needs a valid target`;
+      if (def.effect === 'mend-heal' && target.hp >= target.maxHp) {
+        return `${def.name} needs a wounded ally`;
+      }
+    }
     const effect = ABILITY_EFFECTS[def.effect];
-    if (!effect) return false;
-    effect(this, u, wx, wy);
-    return true;
+    if (!effect) return `${def.name} has no effect registered`;
+    u.abilityCooldowns[abilityId] = def.cooldown;
+    effect(this, u, wx, wy, def);
+    return null;
   }
 
   onEntityDeath(e: Entity, by: Entity | null): void {

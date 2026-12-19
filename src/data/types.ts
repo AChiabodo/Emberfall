@@ -102,7 +102,12 @@ export interface AbilityDef {
   icon: string;
   cooldown: number;
   mode: AbilityMode;
-  range?: number;           // px, point mode
+  castRange?: number;       // px from caster to target point/unit
+  radius?: number;          // px effect area for point blasts, click slop for unit mode
+  damage?: number;          // point-blast damage
+  heal?: number;            // unit-mode heal amount
+  duration?: number;        // seconds, self mode
+  auto?: 'wounded-ally';    // support casters fire it on their own
   effect: string;           // key into the ability effect registry
 }
 

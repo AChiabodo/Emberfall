@@ -549,7 +549,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       return;
     }
     if (def.mode === 'self') {
-      this.world.castAbility(unit, abilityId, unit.x, unit.y);
+      const err = this.world.castAbility(unit, abilityId, unit.x, unit.y);
+      if (err) this.showToast(err);
       return;
     }
     this.cancelModes();
@@ -564,9 +565,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const unit = this.selectedAbilityUnit();
     this.targetingAbility = null;
     if (!abilityId || !unit) return;
-    if (!this.world.castAbility(unit, abilityId, wx, wy)) {
-      this.showToast(`${abilityDef(abilityId).name} needs a valid target`);
-    }
+    const err = this.world.castAbility(unit, abilityId, wx, wy);
+    if (err) this.showToast(err);
   }
 
   private startAttackMove(): void {
@@ -895,8 +895,15 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const wy = p.y + this.cam.scrollY;
     if (this.targetingAbility) {
       const ab = abilityDef(this.targetingAbility);
-      this.targetG.lineStyle(2, PAL.moon.light, 0.9);
-      this.targetG.strokeCircle(wx, wy, ab.range ?? 80);
+      const caster = this.selectedAbilityUnit();
+      const out = caster !== undefined &&
+        Phaser.Math.Distance.Between(caster.x, caster.y, wx, wy) > (ab.castRange ?? 0);
+      if (caster) {
+        this.targetG.lineStyle(2, out ? PAL.boxBad : PAL.moon.light, 0.9);
+        this.targetG.strokeCircle(caster.x, caster.y, ab.castRange ?? 0);
+      }
+      this.targetG.lineStyle(2, out ? PAL.boxBad : PAL.moon.light, 0.9);
+      this.targetG.strokeCircle(wx, wy, ab.radius ?? 0);
     } else if (this.targetingAttackMove) {
       this.targetG.lineStyle(2, PAL.gold.base, 0.9);
       this.targetG.strokeCircle(wx, wy, 14);

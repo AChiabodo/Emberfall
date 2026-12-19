@@ -145,9 +145,10 @@ export function upgradeCard(def: UpgradeDef): Card {
 
 export function abilityCard(def: AbilityDef): Card {
   const facts: Fact[] = [{ label: 'Cooldown', value: `${def.cooldown}s` }];
-  if (def.mode === 'point' && def.range !== undefined) {
-    facts.push({ label: 'Range', value: tiles(def.range) });
-  }
-  facts.push({ label: 'Mode', value: def.mode });
+  if (def.mode !== 'self') facts.push({ label: 'Cast range', value: tiles(def.castRange ?? 0) });
+  if (def.mode === 'point') facts.push({ label: 'Radius', value: tiles(def.radius ?? 0) });
+  if (def.mode === 'unit' && def.heal) facts.push({ label: 'Heal', value: `${def.heal}` });
+  if (def.mode === 'self') facts.push({ label: 'Duration', value: `${def.duration}s` });
+  if (def.auto) facts.push({ label: 'Autocast', value: 'wounded allies' });
   return { title: def.name, body: def.blurb, facts };
 }
