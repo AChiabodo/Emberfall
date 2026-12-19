@@ -11,6 +11,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   keep: {
     id: 'keep', name: 'Keep', faction: 'ash',
     blurb: 'Heart of the house: drop-off, moonstone still, hero recruitment.',
+    role: 'Keep', notes: 'Losing the keep costs the economy; guard it and keep workers hauling.',
     cost: { gold: 500, moon: 0 }, size: 3, hp: 950, sight: 6,
     trains: ['worker', 'warden'], researches: ['warden-oath'],
     dropoff: true, moonAtNight: true, isKeep: true,
@@ -19,6 +20,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   barracks: {
     id: 'barracks', name: 'Barracks', faction: 'ash',
     blurb: 'Trains line infantry; Templars answer to the Forge.',
+    role: 'Production', notes: 'First building after the keep: its guards screen the miners.',
     cost: { gold: 250, moon: 0 }, size: 2, hp: 650, sight: 5,
     trains: ['guard', 'templar'], researches: [], dropoff: false, moonAtNight: false,
     raisedBy: ['worker'], artSize: [32, 32]
@@ -26,6 +28,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   range: {
     id: 'range', name: 'Range', faction: 'ash',
     blurb: 'Trains archers.',
+    role: 'Production', notes: 'Ranged fire for the line; pair with guards against raiders.',
     cost: { gold: 300, moon: 0 }, size: 2, hp: 550, sight: 5,
     trains: ['archer'], researches: [], dropoff: false, moonAtNight: false,
     raisedBy: ['worker'], artSize: [32, 32]
@@ -33,6 +36,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   tower: {
     id: 'tower', name: 'Watchtower', faction: 'ash',
     blurb: 'Auto-attacking watchtower. Upgrades into a ballista tower.',
+    role: 'Defence', notes: 'Shoots on its own; place near workers to blunt night raids.',
     cost: { gold: 220, moon: 0 }, size: 1, hp: 420, sight: 7,
     trains: [], researches: ['dawn-torches'], dropoff: false, moonAtNight: false,
     raisedBy: ['worker'], attack: { damage: 15, range: 190, cooldown: 0.9 },
@@ -42,6 +46,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   ballistatower: {
     id: 'ballistatower', name: 'Ballista Tower', faction: 'ash',
     blurb: 'Tier-up watchtower: heavier bolts, longer reach.',
+    role: 'Defence', notes: 'Upgraded in place; the same tower, harder and farther.',
     cost: { gold: 0, moon: 0 }, size: 1, hp: 520, sight: 8,
     trains: [], researches: [], dropoff: false, moonAtNight: false,
     raisedBy: [], attack: { damage: 26, range: 230, cooldown: 0.8 },
@@ -49,7 +54,8 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   },
   forge: {
     id: 'forge', name: 'Forge', faction: 'ash',
-    blurb: 'Tech building: steel upgrades, priests, embercallers, siege.',
+    blurb: 'Tech building: steel weapon and armour upgrades for the Ash Pact.',
+    role: 'Tech', notes: 'Only the Forge sharpens steel — guard it.',
     cost: { gold: 260, moon: 0 }, size: 2, hp: 600, sight: 5,
     trains: ['priest', 'embercaller', 'catapult'],
     researches: ['iron-edges', 'iron-edges-2', 'iron-mail'],
@@ -60,6 +66,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   covenkeep: {
     id: 'covenkeep', name: 'Coven Keep', faction: 'coven',
     blurb: 'Heart of the coven: drop-off, moonstone still, shades and hero.',
+    role: 'Keep', notes: 'The coven economy lives and dies with this keep.',
     cost: { gold: 500, moon: 0 }, size: 3, hp: 950, sight: 6,
     trains: ['worker', 'nightshade', 'hexmother'], researches: [],
     dropoff: true, moonAtNight: true, isKeep: true,
@@ -68,6 +75,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   shadowhall: {
     id: 'shadowhall', name: 'Shadow Hall', faction: 'coven',
     blurb: 'Trains shades; researches sprint tech for night raids.',
+    role: 'Production', notes: 'Doubles shade output and unlocks the sprint tech.',
     cost: { gold: 250, moon: 0 }, size: 2, hp: 650, sight: 5,
     trains: ['nightshade'], researches: ['night-sprint'], dropoff: false, moonAtNight: false,
     raisedBy: ['worker'], artSize: [32, 32]
@@ -75,6 +83,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   moonshrine: {
     id: 'moonshrine', name: 'Moon Shrine', faction: 'coven',
     blurb: 'Moon-gated tech: singers, brutes, menders and moon rituals.',
+    role: 'Tech', notes: 'Spends moonstone on troops and rituals; needs night income.',
     cost: { gold: 300, moon: 0 }, size: 2, hp: 600, sight: 5,
     trains: ['moonsinger', 'dreadbrute', 'moonmender'],
     researches: ['moon-ritual', 'moon-ritual-2', 'moon-tithe'],
@@ -84,6 +93,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   thornspire: {
     id: 'thornspire', name: 'Thorn Spire', faction: 'coven',
     blurb: 'Auto-attacking spire of barbed moon-thorn.',
+    role: 'Defence', notes: 'Static thorn fire; cats and ranged units crack it safely.',
     cost: { gold: 220, moon: 0 }, size: 1, hp: 420, sight: 7,
     trains: [], researches: [], dropoff: false, moonAtNight: false,
     raisedBy: ['worker'], attack: { damage: 14, range: 200, cooldown: 0.9 },
@@ -92,6 +102,7 @@ export const BUILDINGS: Record<string, BuildingDef> = {
   moonwell: {
     id: 'moonwell', name: 'Moon Well', faction: 'coven',
     blurb: 'Utility: at night, mends nearby coven units standing beside it.',
+    role: 'Utility', notes: 'Night-only heal aura; raids park beside it to recover.',
     cost: { gold: 180, moon: 0 }, size: 1, hp: 300, sight: 4,
     trains: [], researches: [], dropoff: false, moonAtNight: false,
     raisedBy: ['worker'],

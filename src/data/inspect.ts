@@ -1,0 +1,153 @@
+// ============================================================
+// Structured content facts: turns defs into the rows, lines and
+// tooltip cards the HUD shows. Pure data — no Phaser, no
+// entities. Every number here comes from the def or the stat
+// pipeline, so UI text can never drift from balance.
+// ============================================================
+import { TILE } from '../config';
+import type { UnitStats } from './stats';
+import type { AbilityDef, BuildingDef, Cost, Effect, UnitDef, UpgradeDef } from './types';
+
+export interface Fact {
+  label: string;
+  value: string;
+}
+
+export interface Card {
+  title: string;
+  subtitle?: string;
+  body?: string;
+  facts: Fact[];
+  footer?: string;
+}
+
+/** `130g`, `90g+25m`, `free` */
+export function costLine(cost: Cost): string {
+  if (cost.gold === 0 && cost.moon === 0) return 'free';
+  return `${cost.gold}g${cost.moon ? `+${cost.moon}m` : ''}`;
+}
+
+const tiles = (px: number): string => `${(px / TILE).toFixed(1)} tiles`;
+
+/** unit rows; `live` (pipeline-resolved) wins over base def stats */
+export function unitFacts(def: UnitDef, live?: UnitStats): Fact[] {
+  const damage = Math.round(live?.damage ?? def.stats.damage);
+  const armor = live?.armor ?? def.stats.armor;
+  const range = live?.range ?? def.stats.range;
+  const cooldown = live?.cooldown ?? def.stats.cooldown;
+  const speed = live?.speed ?? def.stats.speed;
+  const sight = live?.sight ?? def.stats.sight;
+  return [
+    { label: 'Damage', value: `${damage}` },
+    { label: 'Armor', value: `${armor}` },
+    { label: 'Range', value: range <= TILE ? 'Melee' : tiles(range) },
+    { label: 'Cooldown', value: `${cooldown.toFixed(1)}s` },
+    { label: 'Speed', value: tiles(speed) + '/s' },
+    { label: 'Sight', value: `${sight.toFixed(1)} tiles` }
+  ];
+}
+
+export function buildingFacts(def: BuildingDef): Fact[] {
+  const facts: Fact[] = [
+    { label: 'HP', value: `${def.hp}` },
+    { label: 'Footprint', value: `${def.size}×${def.size}` },
+    { label: 'Sight', value: `${def.sight} tiles` }
+  ];
+  if (def.attack) {
+    facts.push({
+      label: 'Attack',
+      value: `${def.attack.damage} dmg / ${tiles(def.attack.range)} / ${def.attack.cooldown}s`
+    });
+  }
+  if (def.aura) {
+    facts.push({
+      label: 'Aura',
+      value: `${tiles(def.aura.radius)} / ${def.aura.heal}/s${def.aura.nightOnly ? ' / night only' : ''}`
+    });
+  }
+  facts.push({
+    label: 'Built by',
+    value: def.raisedBy.includes('worker') ? 'Workers' : 'Tier-up only'
+  });
+  return facts;
+}
+
+const STAT_LABEL: Record<string, string> = {
+  damage: 'damage', speed: 'speed', sight: 'sight', range: 'range',
+  cooldown: 'attack cooldown', armor: 'armor', hp: 'health',
+  nightDamage: 'night damage', nightSpeed: 'night speed',
+  nightSightFlat: 'night sight', moonIncome: 'moon income'
+};
+
+const FACTION_LABEL: Record<string, string> = {
+  ash: 'Ash Pact', coven: 'Night Coven', both: 'both houses'
+};
+
+function targetLabel(e: Effect): string {
+  const t = e.target;
+  if (t.all) return 'all units';
+  if (t.unitIds) return t.unitIds.join(', ');
+  if (t.factions) return `${t.factions.map(f => FACTION_LABEL[f] ?? f).join(' + ')} units`;
+  if (t.tags) return `all ${t.tags.join('/')} units`;
+  return 'all units';
+}
+
+function effectLine(e: Effect): string {
+  const value = e.op === 'add'
+    ? `+${e.value}`
+    : `${Math.round((e.value - 1) * 100)}%`;
+  return `${value} ${STAT_LABEL[e.stat] ?? e.stat} — ${targetLabel(e)}`;
+}
+
+/** one line per effect so panel/tooltip text mirrors balance exactly */
+export function upgradeEffectLines(def: UpgradeDef): string[] {
+  return def.effects.map(effectLine);
+}
+
+export function unitCard(def: UnitDef): Card {
+  return {
+    title: def.name,
+    subtitle: `${def.role} · ${costLine(def.cost)} · ${def.trainTime}s`,
+    body: `${def.blurb} ${def.notes}`,
+    facts: unitFacts(def),
+    footer: `Trains at ${def.producedAt.join(', ')}`
+  };
+}
+
+export function buildingCard(def: BuildingDef): Card {
+  const parts: string[] = [];
+  if (def.trains.length) parts.push(`Trains: ${def.trains.join(', ')}`);
+  if (def.researches.length) parts.push(`Researches: ${def.researches.join(', ')}`);
+  if (def.upgradesTo) parts.push(`Upgrades to ${def.upgradesTo.to}`);
+  return {
+    title: def.name,
+    subtitle: `${def.role} · ${costLine(def.cost)}`,
+    body: `${def.blurb} ${def.notes}`,
+    facts: buildingFacts(def),
+    footer: parts.length ? parts.join(' · ') : undefined
+  };
+}
+
+export function upgradeCard(def: UpgradeDef): Card {
+  return {
+    title: def.name,
+    subtitle: `${costLine(def.cost)} · ${def.researchTime}s`,
+    body: def.blurb,
+    facts: upgradeEffectLines(def).map(line => {
+      const cut = line.indexOf(' — ');
+      return cut < 0
+        ? { label: line, value: '' }
+        : { label: line.slice(0, cut), value: line.slice(cut + 3) };
+    }),
+    footer: `Researched at ${def.researchedAt.join(', ')}`
+  };
+}
+
+export function abilityCard(def: AbilityDef): Card {
+  const facts: Fact[] = [{ label: 'Cooldown', value: `${def.cooldown}s` }];
+  if (def.mode === 'point' && def.range !== undefined) {
+    facts.push({ label: 'Range', value: tiles(def.range) });
+  }
+  facts.push({ label: 'Mode', value: def.mode });
+  return { title: def.name, body: def.blurb, facts };
+}

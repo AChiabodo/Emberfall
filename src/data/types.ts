@@ -24,6 +24,8 @@ export interface UnitDef {
   id: string;
   name: string;
   blurb: string;
+  role: string;             // 1-3 word category, shown in panel/tooltip
+  notes: string;            // one line on using or countering it
   faction: string;          // faction id, or 'both' for shared units
   cost: Cost;
   trainTime: number;        // seconds
@@ -40,6 +42,8 @@ export interface BuildingDef {
   id: string;
   name: string;
   blurb: string;
+  role: string;             // 1-3 word category, shown in panel/tooltip
+  notes: string;            // one line on using or countering it
   faction: string;
   cost: Cost;
   size: number;             // footprint in tiles; art must match size * TILE

@@ -4,6 +4,11 @@ import { BootScene } from './scenes/BootScene';
 import { MenuScene } from './scenes/MenuScene';
 import { GameScene } from './scenes/GameScene';
 import { MissionSelectScene } from './scenes/MissionSelectScene';
+import {
+  unitIds, unitDef, buildingIds, buildingDef, upgradeIds, upgradeDef,
+  abilityIds, abilityDef, unitFacts, buildingFacts, upgradeEffectLines,
+  unitCard, buildingCard, upgradeCard, abilityCard
+} from './data';
 
 const game = new Phaser.Game({
   type: Phaser.AUTO,
@@ -24,3 +29,9 @@ const game = new Phaser.Game({
 
 // Dev/debug hook: lets tests (and the console) inspect the running game.
 (window as unknown as Record<string, unknown>).__EMBERFALL__ = game;
+// same for the content surface: audits read defs through the registries
+(window as unknown as Record<string, unknown>).__EMBERFALL_DATA__ = {
+  unitIds, unitDef, buildingIds, buildingDef, upgradeIds, upgradeDef,
+  abilityIds, abilityDef, unitFacts, buildingFacts, upgradeEffectLines,
+  unitCard, buildingCard, upgradeCard, abilityCard
+};
