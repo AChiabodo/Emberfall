@@ -1602,7 +1602,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       'a modest damage/health bonus each. Workers never rank.',
       'Heroes level on the same curve.',
       '',
-      'WIN:  raze every Night Coven building.'
+      'WIN:  raze every Night Coven building and worker.'
     ].join('\n'), {
       fontFamily: BODY_FONT, fontSize: '14px', color: UI_COLOR.ink, lineSpacing: 7, align: 'center'
     }).setOrigin(0.5, 0).setScrollFactor(0).setDepth(20008);

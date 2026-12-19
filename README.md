@@ -12,7 +12,9 @@ a **dynamic day/night cycle** and a second resource — **moonstone** — that o
   buffs) in the dark. Gold funds everything else, so night forces a gamble: expand your night
   economy or turtle and guard your miners.
 - **The AI plays the same rules** — it queues Nightshades after dusk and sends night raids.
-- **Hero + ability**: each side can field one Warden with *Twilight Nova* (targeted AoE burst).
+- **Hero + ability**: each side can field one Warden with *Twilight Nova* — a targeted AoE burst.
+  Every ability declares its **cast range** and effect **radius** as data in `src/data/abilities.ts`;
+  a cast beyond the cast range fails and never burns the cooldown. The reticle shows both rings.
 
 ## Classic WC2 core
 
@@ -22,7 +24,8 @@ a **dynamic day/night cycle** and a second resource — **moonstone** — that o
 - Box selection, right-click context commands, fog of war (explored/visible), minimap with
   click-to-jump, HP/progress bars, toasts, synthesized sound effects — **zero external assets**
   (all sprites are drawn in code, all SFX synthesized with WebAudio)
-- Victory: raze every enemy building. Defeat: lose all buildings and workers.
+- Victory: raze every enemy building **and** worker (a team with neither loses). Defeat: lose all
+  buildings and workers.
 
 ## The two houses
 
@@ -43,6 +46,10 @@ by roster, tech buildings and night economics (mirrored WC2 stat parity — flav
 Counter-play is in the data: templars tank archers, catapults crack buildings, dreadbrutes win
 melee but lose to ranged kiting, moonmenders out-heal embercallers at night, and every combat
 unit's `tags` describe what it counters.
+
+Both support casters — the Ash **Priest** and the Coven **Moonmender** — mend automatically: the
+most wounded ally within the Mend cast range is healed whenever the cooldown is ready, for either
+side, and they never chase enemies. The Mend command card still casts manually.
 
 ## Progression
 
@@ -76,7 +83,11 @@ Everything is data-first; the registries in `src/data/index.ts` pick it up autom
    file) with a stable string id **and `role` + `notes`** (the selection panel and tooltips print
    them). `producedAt`, `requires`, `upgradesTo`, `researches`, `abilities` wire the command
    card, AI mix and texture keys (`unit_<id>_<team>`, `bld_<id>_<team>`, `cmd_<id>`,
-   `icon_<upgradeId|abilityId>`) with no scene changes.
+   `icon_<upgradeId|abilityId>`) with no scene changes. If a name is too long for a command-cell
+   label, set `cardLabel` — the grid prints `cellLabel(def)`, tooltips keep the full `name`.
+   Ability numbers (`castRange`, `radius`, `damage`, `heal`, `duration`, `auto`) live only on the
+   `AbilityDef`; effects and cards read them, never a copy. UI text resolves ids through
+   `contentName`/`cellName` in `src/data/inspect.ts`.
 2. **Art**: add a drawer to `UNIT_DRAWERS` / `BUILDING_DRAWERS` in `src/art/` (16px art baked ×2,
    1px outline, contact shadow, team colour blocks) and an icon glyph in `src/art/icons.ts`.
    UI chrome textures are baked once by `drawUiTextures` in `src/art/ui.ts`.

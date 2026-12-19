@@ -26,8 +26,10 @@ never when the code merely compiles.
 - `src/config.ts` — enums, globals, `SAVE_KEY`/`CAMPAIGN_KEY`, view metrics. Balance numbers live
   in `src/data/*`, not here.
 - `src/data/` — `types.ts` (UnitDef/BuildingDef/UpgradeDef/AbilityDef/FactionDef, each with
-  `role`/`notes`), `stats.ts` (rank curve + stat pipeline), `inspect.ts` (defs → panel rows and
-  tooltip cards; no Phaser/entity imports), per-entity def files and `factions.ts` (AI profiles).
+  `role`/`notes`; optional `cardLabel` for command-cell labels; AbilityDef carries the ability
+  numbers), `stats.ts` (rank curve + stat pipeline), `inspect.ts` (defs → panel rows and tooltip
+  cards; `contentName`/`cellName`/`cellLabel` resolve display names; no Phaser/entity imports),
+  per-entity def files and `factions.ts` (AI profiles).
   Registries in `index.ts` are the only lookup surface.
 - `src/campaign/` — `types.ts` (MissionDef), `runner.ts` (event-bus driven objective/trigger eval),
   `state.ts` (`CAMPAIGN_KEY` progress), `missions/` one data file per mission + `index.ts` registry.
@@ -50,7 +52,10 @@ never when the code merely compiles.
 - **Never truthiness-test enum-valued fields.** `BuildingType.Keep === 0` and `UnitType.Worker === 0`
   are falsy: compare with `!== null` / `=== type`. This once made Keep placement silently dead.
 - **`scene.restart()` reuses the scene instance.** `GameScene.create()` must reset every per-game
-  field (selection, placing, pause, toasts, seed caches), or state leaks into the next skirmish.
+  field (selection, placing, pause, toasts, seed caches, camera/drag anchors, modal flags), or
+  state leaks into the next skirmish. `buildHUD()` *pushes* into `selFactL/selFactV/selPips/
+  selQueuePips`, so create() re-creates those arrays too — stale destroyed Texts throw on the
+  first panel clear and freeze the loop.
 - **Construction is proximity-based.** A site only progresses while a friendly worker stands within
   reach (up to three speed it up); `GameScene.tryPlace` and `AIController.raise` dispatch workers
   to the site. Any new "place building" path must do the same or the building stalls.
@@ -78,12 +83,29 @@ never when the code merely compiles.
   New sim fields must go into `SaveGame` and `validateSave`.
 - **HUD geometry lives in one table**: `HUD_LAYOUT` in `src/scenes/GameScene.ts` (mirrored by the
   `gs.hudLayout` getter). Edit the table, never scatter literals; every HUD element reads it.
+  Command-grid cells derive from `CELL_W/CELL_H/PITCH_X/PITCH_Y` and `cellX()/cellY()`; the slot
+  textures bake 56×62 (`CELL_H = PITCH_Y = 62`).
 - **Tooltip/HUD children carry explicit `scrollFactor(0)` + depth** — containers do not propagate
   them for hit-testing or draw order; never nest containers for HUD chrome.
 - **UI strings come from `src/data/inspect.ts` over defs** (unitFacts/buildingFacts/upgradeEffect
   Lines/cards): never write a second copy of a balance number into scene code.
 - **`GameScene.create()` resets the tooltip and panel caches** (`tooltip`, `selSig`, `selPanelSig`,
-  `objSig`, `cmdSig`) or a restart inherits stale HUD state.
+  `objSig`, `cmdSig`, `camPan`, drag/pan anchors, `briefingOpen`) or a restart inherits stale HUD
+  and camera state.
+- **Ability balance lives on `AbilityDef`**: `castRange` (caster→target point), `radius` (blast /
+  click slop), `damage`, `heal`, `duration` and `auto`. `World.castAbility` validates range and
+  target *before* consuming the cooldown and returns an error string; effect bodies and cards read
+  the def, never a copied constant.
+- **Support units are the `support` tag**, never a damage value: upgrades can add damage to a
+  caster without turning it into a skirmisher. Tag-gated rules (no chase, autocast mend) read
+  `def.tags`.
+- **`refreshCommandCard`'s signature includes gold, moon, owned buildings, researched upgrades
+  and hero ownership** — the grid must rebuild the moment affordability or a requirement changes,
+  not only when the selection does.
+- **Tooltip placement flips and clamps with `VIEW_W`/`VIEW_H`** and measures every row's wrapped
+  height; never restore fixed per-row increments or a hardcoded 1272.
+- **Modals are modal**: while the briefing or field manual is open, `P`/`SPACE` pause toggles and
+  the ESC pause menu are inert and the sim does not tick; a loaded mission save skips the briefing.
 
 ## Automating browser checks
 
