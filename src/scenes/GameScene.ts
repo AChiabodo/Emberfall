@@ -1204,6 +1204,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
     this.selTail.setX(100);
     this.selTail.setText(tail.join(' · '));
+    this.fitText(this.selTail, HUD_LAYOUT.selPanel.x1 - 12 - this.selTail.x);
     for (let i = 0; i < 3; i++) this.selPips[i].setVisible(rank !== null && i < rank.rank);
     for (const p of this.selQueuePips) p.setVisible(false);
     this.selQueueBar.setVisible(false);
@@ -1229,10 +1230,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       this.selStatus.setText('');
     }
     this.setFacts(buildingFacts(b.def));
-    const lists: string[] = [];
-    if (b.def.trains.length) lists.push(`Trains: ${b.def.trains.join(', ')}`);
-    if (b.def.researches.length) lists.push(`Researches: ${b.def.researches.join(', ')}`);
-    this.selNote.setText(lists.join(' · '));
+    // one source for the note: the same footer the tooltip card prints
+    this.selNote.setText(buildingCard(b.def).footer ?? b.def.notes);
     // queue pips + training progress bar
     for (let i = 0; i < 5; i++) {
       this.selQueuePips[i].setVisible(i < b.queue.length);
@@ -1250,6 +1249,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (b.research) tail.push(`${Math.ceil(b.research.progress)}/${b.research.time}s`);
     this.selTail.setX(300);
     this.selTail.setText(tail.join(' · '));
+    this.fitText(this.selTail, HUD_LAYOUT.selPanel.x1 - 12 - this.selTail.x);
     for (const p of this.selPips) p.setVisible(false);
   }
 

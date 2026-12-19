@@ -113,17 +113,26 @@ const FACTION_LABEL: Record<string, string> = {
 function targetLabel(e: Effect): string {
   const t = e.target;
   if (t.all) return 'all units';
-  if (t.unitIds) return t.unitIds.join(', ');
+  if (t.unitIds) return t.unitIds.map(contentName).join(', ');
   if (t.factions) return `${t.factions.map(f => FACTION_LABEL[f] ?? f).join(' + ')} units`;
   if (t.tags) return `all ${t.tags.join('/')} units`;
   return 'all units';
 }
 
+/** stats whose additive value is a fraction of a percent, not a flat number */
+const PERCENT_STATS = new Set(['nightDamage', 'nightSpeed', 'moonIncome']);
+
 function effectLine(e: Effect): string {
-  const value = e.op === 'add'
-    ? `+${e.value}`
-    : `${Math.round((e.value - 1) * 100)}%`;
-  return `${value} ${STAT_LABEL[e.stat] ?? e.stat} — ${targetLabel(e)}`;
+  let value: string;
+  if (PERCENT_STATS.has(e.stat)) {
+    value = e.op === 'add'
+      ? `${e.value > 0 ? '+' : ''}${Math.round(e.value * 100)}%`
+      : `${Math.round((e.value - 1) * 100)}%`;
+  } else {
+    value = e.op === 'add' ? `+${e.value}` : `${Math.round((e.value - 1) * 100)}%`;
+  }
+  const target = e.stat === 'moonIncome' ? 'your Keeps' : targetLabel(e);
+  return `${value} ${STAT_LABEL[e.stat] ?? e.stat} — ${target}`;
 }
 
 /** one line per effect so panel/tooltip text mirrors balance exactly */
@@ -150,15 +159,15 @@ export function unitCard(def: UnitDef): Card {
     subtitle: `${def.role} · ${costLine(def.cost)} · ${def.trainTime}s`,
     body: `${def.blurb} ${def.notes}`,
     facts: [...unitFacts(def), ...def.abilities.map(abilityFact)],
-    footer: `Trains at ${def.producedAt.join(', ')}`
+    footer: `Trains at ${def.producedAt.map(contentName).join(', ')}`
   };
 }
 
 export function buildingCard(def: BuildingDef): Card {
   const parts: string[] = [];
-  if (def.trains.length) parts.push(`Trains: ${def.trains.join(', ')}`);
-  if (def.researches.length) parts.push(`Researches: ${def.researches.join(', ')}`);
-  if (def.upgradesTo) parts.push(`Upgrades to ${def.upgradesTo.to}`);
+  if (def.trains.length) parts.push(`Trains: ${def.trains.map(contentName).join(', ')}`);
+  if (def.researches.length) parts.push(`Researches: ${def.researches.map(contentName).join(', ')}`);
+  if (def.upgradesTo) parts.push(`Upgrades to ${contentName(def.upgradesTo.to)}`);
   return {
     title: def.name,
     subtitle: `${def.role} · ${costLine(def.cost)}`,
@@ -179,7 +188,7 @@ export function upgradeCard(def: UpgradeDef): Card {
         ? { label: line, value: '' }
         : { label: line.slice(0, cut), value: line.slice(cut + 3) };
     }),
-    footer: `Researched at ${def.researchedAt.join(', ')}`
+    footer: `Researched at ${def.researchedAt.map(contentName).join(', ')}`
   };
 }
 
