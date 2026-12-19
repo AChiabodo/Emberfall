@@ -17,6 +17,7 @@ export class MissionSelectScene extends Phaser.Scene {
   private detailTitle!: Phaser.GameObjects.Text;
   private detailBody!: Phaser.GameObjects.Text;
   private emblem?: Phaser.GameObjects.Image;
+  private lockHint?: Phaser.GameObjects.Text;
 
   constructor() { super('MissionSelect'); }
 
@@ -42,6 +43,10 @@ export class MissionSelectScene extends Phaser.Scene {
       }).setOrigin(0.5);
     }
 
+    this.lockHint = this.add.text(VIEW_W / 2, 142, '', {
+      fontFamily: BODY_FONT, fontSize: '13px', fontStyle: 'italic', color: UI_COLOR.warn
+    }).setOrigin(0.5).setDepth(20002).setVisible(false);
+
     // mission rows on the left
     MISSIONS.forEach((m, i) => {
       const y = 190 + i * 130;
@@ -59,11 +64,22 @@ export class MissionSelectScene extends Phaser.Scene {
       }).setDepth(20002);
       if (!unlocked) { btn.setAlpha(0.55); label.setAlpha(0.7); status.setAlpha(0.8); }
       btn.on('pointerdown', () => {
-        if (!unlocked) return;
+        if (!unlocked) {
+          // locked rows answer clicks: flash the row and name the unlock
+          this.tweens.add({ targets: status, alpha: 0.25, duration: 110, yoyo: true });
+          const unlock = MISSIONS.find(x => x.id === m.unlockedBy);
+          this.lockHint?.setText(
+            `Finish mission ${unlock?.index ?? '?'} (${unlock?.title ?? '?'}) to unlock`)
+            ?.setVisible(true);
+          return;
+        }
         sfx.click();
         this.scene.start('Game', { mission: m.id });
       });
-      btn.on('pointerover', () => this.preview(m));
+      btn.on('pointerover', () => {
+        this.lockHint?.setVisible(false);
+        this.preview(m);
+      });
     });
 
     // briefing preview on the right

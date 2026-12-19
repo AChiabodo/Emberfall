@@ -111,6 +111,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private toastTimer?: Phaser.Time.TimerEvent;
   private helpOpen = false;
   private helpOpenedAt = 0;
+  private briefingOpen = false;
   private hintText?: Phaser.GameObjects.Text;
   private helpPanel?: Phaser.GameObjects.GameObject[];
   private gameOverShown = false;
@@ -164,6 +165,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.helpOpen = false;
     this.helpPanel = undefined;
     this.helpOpenedAt = 0;
+    this.briefingOpen = false;
     this.gameOverShown = false;
     this.attackAlertTimer = 0;
     this.paused = false;
@@ -226,7 +228,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       this.runner = new MissionRunner(this.world, this.mission, this.missionHost());
       this.runner.start();
       this.refreshObjectivePanel();
-      this.showBriefing(this.mission);
+      // a loaded mission save starts unpaused: the briefing is for new starts
+      if (!data?.save) this.showBriefing(this.mission);
     }
 
     this.keys = this.input.keyboard!.addKeys({
@@ -255,13 +258,15 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   update(_time: number, delta: number): void {
     const dt = Math.min(delta / 1000, 0.05);
-    if (Phaser.Input.Keyboard.JustDown(this.keys.pause) ||
-        Phaser.Input.Keyboard.JustDown(this.keys.space)) {
+    // P/SPACE are inert while a modal (briefing, field manual) is up
+    if (!this.briefingOpen && !this.helpOpen &&
+      (Phaser.Input.Keyboard.JustDown(this.keys.pause) ||
+       Phaser.Input.Keyboard.JustDown(this.keys.space))) {
       this.togglePause();
     }
     // keys stay live while paused so ESC/H can open or close menus
     this.handleKeys();
-    if (this.paused) return;
+    if (this.paused || this.helpOpen) return;
     this.world.update(dt);
     if (!this.gameOverShown) this.ai.update(dt);
 
@@ -310,6 +315,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   }
 
   private handleKeys(): void {
+    // the briefing is a true modal: no pause menu, mode cancels or manual
+    if (this.briefingOpen) return;
     if (Phaser.Input.Keyboard.JustDown(this.keys.esc)) {
       if (this.helpOpen) this.toggleHelp(false);
       else if (this.placing !== null || this.targetingAbility !== null || this.targetingAttackMove || this.targetingRally) this.cancelModes();
@@ -1642,6 +1649,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private showBriefing(def: MissionDef): void {
     this.tooltip?.hide();
     this.paused = true;
+    this.briefingOpen = true;
     const objs: Phaser.GameObjects.GameObject[] = [];
     objs.push(this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, PAL.shade, 0.8)
       .setScrollFactor(0).setDepth(30000));
@@ -1669,6 +1677,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     btn.on('pointerdown', () => {
       sfx.click();
       for (const o of objs) o.destroy();
+      this.briefingOpen = false;
       this.paused = false;
     });
   }

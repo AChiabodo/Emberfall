@@ -22,11 +22,12 @@ export class MenuScene extends Phaser.Scene {
     let hasSave = false;
     try { hasSave = readSave() !== null; } catch { /* no storage */ }
 
-    // vertical layout shifts down when a Continue button is present
+    // vertical layout shifts down when a Continue button is present;
+    // cards and strip keep a 12px gap in both states
     const beginY = hasSave ? 240 : 258;
     const contY = 302;
-    const cardY = hasSave ? 342 : 310;
-    const stripY = hasSave ? 642 : 622;
+    const cardY = hasSave ? 326 : 310;
+    const stripY = hasSave ? 640 : 622;
 
     // --- title: serif display face over carved shadow ---
     this.add.text(VIEW_W / 2 + 3, 113, 'EMBERFALL', {
@@ -66,7 +67,7 @@ export class MenuScene extends Phaser.Scene {
     // --- continue button (only when a save exists) ---
     if (hasSave) {
       const cb = woodButton(this, VIEW_W / 2, contY, 320, 44, 20001);
-      this.add.text(VIEW_W / 2, contY, 'CONTINUE SAVED SKIRMISH', {
+      this.add.text(VIEW_W / 2, contY, 'CONTINUE SAVED GAME', {
         fontFamily: BODY_FONT, fontSize: '15px', color: UI_COLOR.moon
       }).setOrigin(0.5).setDepth(20002);
       cb.on('pointerdown', () => {
@@ -78,34 +79,43 @@ export class MenuScene extends Phaser.Scene {
     }
 
     // --- two info cards ---
-    this.card(150, cardY, 470, 250, 'THE TWO HOUSES');
-    this.add.image(196, cardY + 62, 'emblem_0').setScale(1.2).setDepth(20002);
-    this.add.text(232, cardY + 40, 'ASH PACT  (you)', {
+    this.card(150, cardY, 470, 230, 'THE TWO HOUSES');
+    this.add.image(196, cardY + 58, 'emblem_0').setScale(1.2).setDepth(20002);
+    this.add.text(232, cardY + 38, 'ASH PACT  (you)', {
       fontFamily: BODY_FONT, fontSize: '15px', fontStyle: 'bold', color: css(PAL.team0.hi)
     }).setDepth(20002);
-    this.add.text(232, cardY + 62, 'Steel and ember. Keeps burn\nbright by day and hold the line.', {
+    this.add.text(232, cardY + 58, 'Steel and ember. Keeps burn\nbright by day and hold the line.', {
       fontFamily: BODY_FONT, fontSize: '12px', color: UI_COLOR.body, lineSpacing: 4
     }).setDepth(20002);
-    this.add.image(196, cardY + 160, 'emblem_1').setScale(1.2).setDepth(20002);
-    this.add.text(232, cardY + 138, 'NIGHT COVEN  (enemy)', {
+    this.add.image(196, cardY + 152, 'emblem_1').setScale(1.2).setDepth(20002);
+    this.add.text(232, cardY + 130, 'NIGHT COVEN  (enemy)', {
       fontFamily: BODY_FONT, fontSize: '15px', fontStyle: 'bold', color: css(PAL.team1.hi)
     }).setDepth(20002);
-    this.add.text(232, cardY + 160, 'Raiders of the dark. They strike\nwhen the torches go out.', {
+    this.add.text(232, cardY + 152, 'Raiders of the dark. They strike\nwhen the torches go out.', {
       fontFamily: BODY_FONT, fontSize: '12px', color: UI_COLOR.body, lineSpacing: 4
     }).setDepth(20002);
 
-    this.card(660, cardY, 470, 250, 'FIELD CONTROLS');
-    const controls = [
-      'LEFT-DRAG   select units',
-      'RIGHT-CLICK move / attack / harvest',
-      'WASD / arrows / edges / mid-drag   pan',
-      'MINIMAP click or drag   jump camera',
-      'P / SPACE   quick pause',
-      'ESC   pause menu / cancel · H  manual'
+    this.card(660, cardY, 470, 230, 'FIELD CONTROLS');
+    // two aligned columns: a proportional font must not space-align keys
+    const controls: Array<[string, string]> = [
+      ['LEFT-DRAG', 'select units'],
+      ['RIGHT-CLICK', 'move / attack / harvest'],
+      ['WASD / arrows / edges', 'pan camera'],
+      ['MIDDLE-DRAG', 'pan camera'],
+      ['MINIMAP', 'click or drag to jump'],
+      ['P / SPACE', 'quick pause'],
+      ['ESC', 'pause menu / cancel modes'],
+      ['H', 'field manual']
     ];
-    this.add.text(690, cardY + 42, controls.join('\n'), {
-      fontFamily: BODY_FONT, fontSize: '13px', color: UI_COLOR.body, lineSpacing: 10
-    }).setDepth(20002);
+    controls.forEach(([key, desc], i) => {
+      const y = cardY + 46 + i * 22;
+      this.add.text(690, y, key, {
+        fontFamily: DISPLAY_FONT, fontSize: '12px', fontStyle: 'bold', color: UI_COLOR.gold
+      }).setDepth(20002);
+      this.add.text(690 + 150, y, desc, {
+        fontFamily: BODY_FONT, fontSize: '12px', color: UI_COLOR.body
+      }).setDepth(20002);
+    });
 
     // --- twist strip ---
     framePanel(this, VIEW_W / 2, stripY, 980, 118, 20001, true);
