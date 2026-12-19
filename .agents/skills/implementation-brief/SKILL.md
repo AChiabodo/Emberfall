@@ -1,6 +1,6 @@
 ---
 name: implementation-brief
-description: Turn one or more implementation requests into a detailed, phased, agent-ready implementation prompt grounded in code and web research. Invoke by hand: /skill:implementation-brief <requests>.
+description: "Turn one or more implementation requests into a detailed, phased, agent-ready implementation prompt grounded in code and web research. Invoke by hand with /skill:implementation-brief <requests>."
 disable-model-invocation: true
 ---
 
