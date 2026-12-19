@@ -68,7 +68,7 @@ export class TileMap {
   // ----------------------------------------------------------
   // Generation
   // ----------------------------------------------------------
-  generate(seed: number): void {
+  generate(seed: number, teamCount = 2): void {
     const rnd = mulberry32(seed);
     this.tiles.fill(Tile.Grass);
     this.goldTiles = [];
@@ -103,19 +103,35 @@ export class TileMap {
     }
 
     // Clear spawn areas
-    for (const s of SPAWNS) this.clearArea(s.x, s.y, 6);
-    // Clear the central contest zone
-    this.clearArea(Math.floor(this.w / 2), Math.floor(this.h / 2), 4);
-
-    // Gold mines: near each spawn + neutral center cluster
-    this.mineCluster(SPAWNS[0].x + 4, SPAWNS[0].y - 3, 3, rnd);
-    this.mineCluster(SPAWNS[1].x - 4, SPAWNS[1].y + 3, 3, rnd);
-    this.mineCluster(Math.floor(this.w / 2), Math.floor(this.h / 2), 4, rnd);
-
-    // Guarantee connectivity: carve low-cost corridors
-    this.carveCorridor(SPAWNS[0], SPAWNS[1]);
-    this.carveCorridor(SPAWNS[0], { x: Math.floor(this.w / 2), y: Math.floor(this.h / 2) });
-    this.carveCorridor(SPAWNS[1], { x: Math.floor(this.w / 2), y: Math.floor(this.h / 2) });
+    const centre = { x: Math.floor(this.w / 2), y: Math.floor(this.h / 2) };
+    const spawns = SPAWNS.slice(0, Math.max(2, teamCount));
+    if (teamCount <= 2) {
+      // the two-team path is frozen byte-for-byte so existing v2 saves
+      // reload onto the same terrain
+      for (const s of spawns) this.clearArea(s.x, s.y, 6);
+      this.clearArea(centre.x, centre.y, 4);
+      this.mineCluster(spawns[0].x + 4, spawns[0].y - 3, 3, rnd);
+      this.mineCluster(spawns[1].x - 4, spawns[1].y + 3, 3, rnd);
+      this.mineCluster(centre.x, centre.y, 4, rnd);
+      this.carveCorridor(spawns[0], spawns[1]);
+      this.carveCorridor(spawns[0], centre);
+      this.carveCorridor(spawns[1], centre);
+      return;
+    }
+    // >2 teams: clear every spawn, mirror a mine cluster into each corner,
+    // and connect each spawn to the centre and to its ring neighbour
+    for (const s of spawns) this.clearArea(s.x, s.y, 6);
+    this.clearArea(centre.x, centre.y, 4);
+    for (const s of spawns) {
+      const dx = s.x < this.w / 2 ? 4 : -4;
+      const dy = s.y < this.h / 2 ? 3 : -3;
+      this.mineCluster(s.x + dx, s.y + dy, 3, rnd);
+    }
+    this.mineCluster(centre.x, centre.y, 4, rnd);
+    spawns.forEach((s, i) => {
+      this.carveCorridor(s, centre);
+      this.carveCorridor(s, spawns[(i + 1) % spawns.length]);
+    });
   }
 
   private clearArea(cx: number, cy: number, r: number): void {

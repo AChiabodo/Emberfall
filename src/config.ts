@@ -34,18 +34,26 @@ export const CONSTRUCT_TIME = 12;  // seconds for a building to finish
 export const QUEUE_LIMIT = 5;
 
 // --- Teams ---
-export enum Team { Player = 0, Enemy = 1 }
+// Team ids are numeric data, not an enum: a match fields up to MAX_TEAMS
+// slots with alliance relations, so hostility is world.areEnemies(a, b).
+export const MAX_TEAMS = 4;
+export const Team = { Player: 0, Enemy: 1 } as const;
+export type Team = number;
 
 // --- Terrain ---
 export enum Tile { Water = 0, Grass = 1, Dirt = 2, Rock = 3, Tree = 4, Gold = 5 }
 
-// Player base bottom-left, enemy base top-right
+// Player base bottom-left, enemy base top-right; teams 2/3 fill the other
+// corners for >2-player matches (first two entries are unchanged so 2-team
+// maps stay byte-identical).
 export const SPAWNS = [
   { x: 10, y: MAP_H - 11 },
-  { x: MAP_W - 11, y: 10 }
+  { x: MAP_W - 11, y: 10 },
+  { x: 10, y: 10 },
+  { x: MAP_W - 11, y: MAP_H - 11 }
 ];
 
-export const TEAM_COLORS = [0x2e6fd8, 0xd23b2f];
+export const TEAM_COLORS = [0x2e6fd8, 0xd23b2f, 0x3fae5a, 0xe8b23c];
 
 // Saves store string ids + a version marker; v1 (numeric type ids) is
 // discarded with a toast rather than half-applied.

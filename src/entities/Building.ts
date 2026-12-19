@@ -77,10 +77,11 @@ export class Building extends Entity {
         }
         if (this.def.isKeep) {
           // a rebuilt keep must become the team's keep reference again
+          world.keeps[this.team] = this;
           if (this.team === Team.Player) {
             if (!world.playerKeep || !world.playerKeep.alive) world.playerKeep = this;
-          } else if (!world.enemyKeep || !world.enemyKeep.alive) {
-            world.enemyKeep = this;
+          } else if (this.team === 1) {
+            if (!world.enemyKeep || !world.enemyKeep.alive) world.enemyKeep = this;
           }
         }
         world.emit('building-completed', { building: this });

@@ -4,7 +4,7 @@
 // another version is discarded with a toast, never half-applied.
 // ============================================================
 import { SAVE_KEY } from './config';
-import { unitDef, buildingDef, upgradeDef, asDifficulty, asBehaviour, type AIDifficulty, type AIBehaviour } from './data';
+import { unitDef, buildingDef, upgradeDef, asDifficulty, asBehaviour, validateSetup, type AIDifficulty, type AIBehaviour, type MatchSetup } from './data';
 
 export interface SaveGame {
   v: 2;
@@ -15,10 +15,13 @@ export interface SaveGame {
   seed: number;
   time: number;
   day: number;
-  gold: [number, number];
-  moon: [number, number];
+  /** per active team (duel = [team0, team1]); roster setup drives the count */
+  gold: number[];
+  moon: number[];
   cam: [number, number];
-  upgrades: [string[], string[]];
+  upgrades: string[][];
+  /** full roster for >2-team matches; absent = legacy duel */
+  setup?: MatchSetup;
   units: Array<{ id: string; m: number; x: number; y: number; hp: number; xp: number }>;
   buildings: Array<{
     id: string; m: number; tx: number; ty: number; hp: number;
@@ -33,6 +36,11 @@ export function validateSave(raw: unknown): SaveGame | null {
   const s = raw as SaveGame;
   if (s.v !== 2 || !Array.isArray(s.units) || !Array.isArray(s.buildings) ||
     !Array.isArray(s.upgrades) || typeof s.seed !== 'number') return null;
+  if (s.setup !== undefined && validateSetup(s.setup) === null) return null;
+  const teamsCount = s.setup ? s.setup.slots.length : 2;
+  if (!Array.isArray(s.gold) || s.gold.length !== teamsCount) return null;
+  if (!Array.isArray(s.moon) || s.moon.length !== teamsCount) return null;
+  if (s.upgrades.length !== teamsCount) return null;
   if (s.mission !== undefined && typeof s.mission !== 'string') return null;
   // strict: an unknown difficulty/behaviour id rejects the whole save
   if (s.ai !== undefined) {

@@ -35,10 +35,10 @@ export function createContext(world: World, team: Team, config: AIConfig): AICon
   const completed = (): Building[] => buildings().filter(b => !b.underConstruction);
   const sites = (): Building[] => buildings().filter(b => b.underConstruction);
   const keeps = (): Building[] => completed().filter(b => b.def.isKeep);
-  // Phase 2: any other team is hostile; Phase 4 swaps to world.areEnemies
+  // hostility is the world's alliance relation, not a two-team branch
   const enemies = (): Entity[] => [
     ...world.units, ...world.buildings
-  ].filter(e => e.alive && e.team !== team);
+  ].filter(e => e.alive && world.areEnemies(team, e.team));
 
   const anchor = (): { x: number; y: number } => {
     const keep = keeps()[0];

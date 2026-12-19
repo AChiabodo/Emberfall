@@ -25,6 +25,8 @@ export {
   difficultyDef, behaviourDef
 } from './ai';
 export type { AIDifficulty, AIBehaviour, DifficultyProfile, BehaviourProfile } from './ai';
+export { MATCH_SETUPS, DEFAULT_MATCH_SETUP, MATCH_SETUP_IDS, matchSetup, validateSetup } from './matches';
+export type { TeamSlot, MatchSetup } from './matches';
 
 export function unitDef(id: string): UnitDef {
   const d = UNITS[id];

@@ -7,14 +7,14 @@ import { Building } from '../entities/Building';
 import { Projectile } from '../entities/Projectile';
 import { Entity } from '../entities/Entity';
 import {
-  TILE, WORLD_W, WORLD_H, SPAWNS, Team, Tile,
+  TILE, WORLD_W, WORLD_H, SPAWNS, MAX_TEAMS, Team, Tile,
   START_GOLD, MOON_CAP, MOON_INTERVAL, QUEUE_LIMIT
 } from '../config';
 import {
   buildingDef, unitDef, upgradeDef, abilityDef, factionDef,
   UNITS, BUILDINGS, UPGRADES,
   ABILITY_EFFECTS, KILL_XP, RAZE_XP, moonInterval as intervalFor, moonIncomeOf,
-  type UpgradeDef
+  matchSetup, type UpgradeDef, type MatchSetup
 } from '../data';
 import { sfx } from '../utils/audio';
 import { buildTerrainTexture } from '../textures';
@@ -59,18 +59,19 @@ export class World {
   units: Unit[] = [];
   buildings: Building[] = [];
   projectiles: Projectile[] = [];
-  gold: [number, number] = [START_GOLD, START_GOLD];
-  moon: [number, number] = [0, 0];
+  readonly setup: MatchSetup;
+  gold: number[] = [];
+  moon: number[] = [];
+  upgrades: Set<string>[] = [];
   winner: Team | null = null;
   fogDirty = true;
   playerKeep: Building | null = null;
   enemyKeep: Building | null = null;
-  playerFaction = 'ash';
-  enemyFaction = 'coven';
   rules: WorldRules = { buildings: null, units: null };
   /** campaign override: AI holds its line until this mission second */
   aiPassiveUntil = 0;
-  upgrades: [Set<string>, Set<string>] = [new Set(), new Set()];
+  private teamFactions: string[] = [];
+  keeps: (Building | null)[] = [];
   /** per-team income multiplier (Hard's only edge); unset teams earn 1x */
   private teamIncomeMul: number[] = [];
 
@@ -81,24 +82,48 @@ export class World {
 
   readonly seed: number;
 
-  constructor(scene: Phaser.Scene, host: WorldHost, seed: number, skipSpawn = false,
-    playerFaction = 'ash', enemyFaction = 'coven') {
+  constructor(scene: Phaser.Scene, host: WorldHost, seed: number,
+    setup: MatchSetup = matchSetup('duel'), skipSpawn = false) {
     this.seed = seed;
     this.scene = scene;
     this.host = host;
-    this.playerFaction = playerFaction;
-    this.enemyFaction = enemyFaction;
+    this.setup = setup;
+    this.teamFactions = setup.slots.map(s => s.faction);
+    this.gold = new Array(MAX_TEAMS).fill(0);
+    this.moon = new Array(MAX_TEAMS).fill(0);
+    this.upgrades = Array.from({ length: MAX_TEAMS }, () => new Set<string>());
+    this.keeps = new Array(MAX_TEAMS).fill(null);
+    for (const slot of setup.slots) this.gold[slot.team] = START_GOLD;
     this.map = new TileMap();
     this.fog = new Fog();
     this.dayNight = new DayNight();
-    this.map.generate(seed);
+    this.map.generate(seed, this.activeTeams().length);
     buildTerrainTexture(scene, this.map);
     if (!skipSpawn) {
-      this.spawnTeam(Team.Player);
-      this.spawnTeam(Team.Enemy);
+      for (const team of this.activeTeams()) this.spawnTeam(team);
+      // enemyKeep anchors campaign triggers: team 1's keep when present,
+      // else the first AI keep
+      if (!this.enemyKeep) {
+        for (const t of this.activeTeams()) {
+          if (t !== 0 && this.keeps[t]) { this.enemyKeep = this.keeps[t]; break; }
+        }
+      }
       this.updateFog();
     }
   }
+
+  /** team ids present in the match roster */
+  activeTeams(): number[] { return this.setup.slots.map(s => s.team); }
+  isAllied(a: number, b: number): boolean {
+    return this.setup.alliances.some(p => (p[0] === a && p[1] === b) || (p[0] === b && p[1] === a));
+  }
+  /** hostility is symmetric: different active teams that are not allies */
+  areEnemies(a: number, b: number): boolean {
+    if (a === b) return false;
+    const active = this.activeTeams();
+    return active.includes(a) && active.includes(b) && !this.isAllied(a, b);
+  }
+  keepOf(team: number): Building | null { return this.keeps[team] ?? null; }
 
   // ----------------------------------------------------------
   // Events & derived content
@@ -119,7 +144,7 @@ export class World {
     for (const cb of (this.listeners.get(type) ?? []).slice()) cb(payload);
   }
 
-  factionOf(team: Team): string { return team === Team.Player ? this.playerFaction : this.enemyFaction; }
+  factionOf(team: Team): string { return this.teamFactions[team] ?? 'ash'; }
 
   /** income multiplier for a team (derived from the AI difficulty; 1 when unset) */
   incomeMulOf(team: Team): number { return this.teamIncomeMul[team] ?? 1; }
@@ -144,8 +169,9 @@ export class World {
     const s = SPAWNS[team];
     const keepId = factionDef(this.factionOf(team)).keepId;
     const keep = new Building(this, keepId, team, s.x - 1, s.y - 1, true);
+    this.keeps[team] = keep;
     if (team === Team.Player) this.playerKeep = keep;
-    else this.enemyKeep = keep;
+    else if (team === 1) this.enemyKeep = keep;
 
     const offsets = [[2, 0], [-2, 1], [0, 2]] as const;
     for (const [dx, dy] of offsets) {
@@ -266,14 +292,15 @@ export class World {
 
   private checkVictory(): void {
     if (this.winner !== null) return;
-    for (const team of [Team.Player, Team.Enemy] as Team[]) {
-      const hasBuilding = this.buildings.some(b => b.alive && b.team === team);
-      const hasWorker = this.units.some(u => u.alive && u.team === team && u.isWorker);
-      if (!hasBuilding && !hasWorker) {
-        this.winner = team === Team.Player ? Team.Enemy : Team.Player;
-        break;
-      }
-    }
+    const teams = this.activeTeams();
+    const alive = (t: number): boolean =>
+      this.buildings.some(b => b.alive && b.team === t) ||
+      this.units.some(u => u.alive && u.team === t && u.isWorker);
+    // a coalition is a team plus its allies; win/lose is coalition-level
+    const coal0 = [0, ...teams.filter(t => t !== 0 && this.isAllied(0, t))];
+    const foes = teams.filter(t => this.areEnemies(0, t));
+    if (!coal0.some(alive)) { this.winner = foes.find(alive) ?? foes[0] ?? Team.Enemy; return; }
+    if (!foes.some(alive)) { this.winner = 0; }
   }
 
   // ----------------------------------------------------------
@@ -325,13 +352,13 @@ export class World {
     let best: Entity | null = null;
     let bd = range;
     for (const e of this.units) {
-      if (!e.alive || e.team === u.team) continue;
+      if (!e.alive || !this.areEnemies(u.team, e.team)) continue;
       if (u.team === Team.Player && !this.fog.isVisiblePixel(e.x, e.y)) continue;
       const d = Phaser.Math.Distance.Between(u.x, u.y, e.x, e.y);
       if (d <= bd) { bd = d; best = e; }
     }
     for (const b of this.buildings) {
-      if (!b.alive || b.team === u.team) continue;
+      if (!b.alive || !this.areEnemies(u.team, b.team)) continue;
       if (u.team === Team.Player && !this.fog.isExplored(b.tileX, b.tileY)) continue;
       const d = Phaser.Math.Distance.Between(u.x, u.y, b.x, b.y) - b.radius;
       if (d <= bd) { bd = d; best = b; }
@@ -345,7 +372,7 @@ export class World {
     let best: Entity | null = null;
     let bd = range;
     for (const e of this.units) {
-      if (!e.alive || e.team === b.team) continue;
+      if (!e.alive || !this.areEnemies(b.team, e.team)) continue;
       if (b.team === Team.Player && !this.fog.isVisiblePixel(e.x, e.y)) continue;
       const d = Phaser.Math.Distance.Between(b.x, b.y, e.x, e.y);
       if (d <= bd) { bd = d; best = e; }
@@ -361,8 +388,10 @@ export class World {
     let best: Unit | null = null;
     let bestFrac = 1;
     let bestDist = Infinity;
-    for (const u of this.unitsOf(caster.team)) {
-      if (u === caster || !u.alive || u.hp >= u.maxHp) continue;
+    for (const u of this.units) {
+      if (u === caster || !u.alive) continue;
+      if (u.team !== caster.team && !this.isAllied(caster.team, u.team)) continue;
+      if (u.hp >= u.maxHp) continue;
       const d = Phaser.Math.Distance.Between(caster.x, caster.y, u.x, u.y);
       if (d > range) continue;
       const frac = u.hp / u.maxHp;
@@ -380,13 +409,13 @@ export class World {
   visibleEnemiesAt(wx: number, wy: number): Entity[] {
     const list: Entity[] = [];
     for (const u of this.units) {
-      if (u.alive && u.team === Team.Enemy && this.fog.isVisiblePixel(u.x, u.y) &&
+      if (u.alive && this.areEnemies(Team.Player, u.team) && this.fog.isVisiblePixel(u.x, u.y) &&
         Phaser.Math.Distance.Between(wx, wy, u.x, u.y) < 26) {
         list.push(u);
       }
     }
     for (const b of this.buildings) {
-      if (b.alive && b.team === Team.Enemy && this.fog.isExplored(b.tileX, b.tileY) &&
+      if (b.alive && this.areEnemies(Team.Player, b.team) && this.fog.isExplored(b.tileX, b.tileY) &&
         wx >= b.tx * TILE && wx < (b.tx + b.def.size) * TILE &&
         wy >= b.ty * TILE && wy < (b.ty + b.def.size) * TILE) {
         list.push(b);
@@ -611,6 +640,7 @@ export class World {
     old.alive = false;
     old.sprite.destroy();
     this.buildings = this.buildings.filter(x => x !== old);
+    this.keeps[old.team] = nb;
     if (old === this.playerKeep) this.playerKeep = null;
     if (old === this.enemyKeep) this.enemyKeep = null;
     if (old.team === Team.Player) this.host.showToast(`${nb.def.name} complete`);
@@ -643,8 +673,10 @@ export class World {
     let target: Unit | null = null;
     if (def.mode === 'unit') {
       let bd = def.radius ?? 0;
-      for (const a of this.unitsOf(u.team)) {
+      for (const a of this.units) {
         if (!a.alive) continue;
+        // unit-mode heals reach allies across an alliance, not just the caster's team
+        if (a.team !== u.team && !this.isAllied(u.team, a.team)) continue;
         const d = Phaser.Math.Distance.Between(wx, wy, a.x, a.y);
         if (d <= bd) { bd = d; target = a; }
       }
@@ -666,6 +698,7 @@ export class World {
       this.emit('unit-died', { unit: victimUnit, by });
     } else if (e instanceof Building) {
       this.map.release(e.tx, e.ty, e.def.size);
+      this.keeps[e.team] = null;
       if (e === this.playerKeep) this.playerKeep = null;
       if (e === this.enemyKeep) this.enemyKeep = null;
       this.emit('building-razed', { building: e, by });

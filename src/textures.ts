@@ -12,9 +12,11 @@ import { drawBuilding } from './art/buildings';
 import { drawIcons, drawEmblems, drawFx } from './art/icons';
 import { drawUiTextures } from './art/ui';
 import { unitIds, buildingIds, buildingDef } from './data';
+import { MAX_TEAMS } from './config';
 
 export function createAllTextures(scene: Phaser.Scene): void {
-  for (let team = 0; team < 2; team++) {
+  // every team ramp gets unit/building textures keyed by team index
+  for (let team = 0; team < MAX_TEAMS; team++) {
     for (const id of unitIds()) {
       const px = new Px(16, 16);
       drawUnit(px, id, team);

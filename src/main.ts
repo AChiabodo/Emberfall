@@ -8,7 +8,8 @@ import {
   unitIds, unitDef, buildingIds, buildingDef, upgradeIds, upgradeDef,
   abilityIds, abilityDef, unitFacts, buildingFacts, upgradeEffectLines,
   unitCard, buildingCard, upgradeCard, abilityCard, contentName, cellLabel,
-  DIFFICULTY_IDS, BEHAVIOUR_IDS, difficultyDef, behaviourDef, asDifficulty, asBehaviour
+  DIFFICULTY_IDS, BEHAVIOUR_IDS, difficultyDef, behaviourDef, asDifficulty, asBehaviour,
+  matchSetup, MATCH_SETUP_IDS
 } from './data';
 
 const game = new Phaser.Game({
@@ -36,5 +37,6 @@ const game = new Phaser.Game({
   abilityIds, abilityDef, unitFacts, buildingFacts, upgradeEffectLines,
   unitCard, buildingCard, upgradeCard, abilityCard, contentName, cellLabel,
   aiDifficultyIds: () => DIFFICULTY_IDS.slice(), aiBehaviourIds: () => BEHAVIOUR_IDS.slice(),
-  aiDifficulty: difficultyDef, aiBehaviour: behaviourDef, asDifficulty, asBehaviour
+  aiDifficulty: difficultyDef, aiBehaviour: behaviourDef, asDifficulty, asBehaviour,
+  matchSetupIds: () => MATCH_SETUP_IDS.slice(), matchSetup
 };

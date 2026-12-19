@@ -75,7 +75,9 @@ export const ABILITY_EFFECTS: Record<string,
   'mend-heal': (world, caster, wx, wy, def) => {
     let best: Unit | null = null;
     let bd = def.radius ?? 0;
-    for (const u of world.unitsOf(caster.team)) {
+    for (const u of world.units) {
+      // mend reaches allies across an alliance, not just the caster's team
+      if (u.team !== caster.team && !world.isAllied(caster.team, u.team)) continue;
       const d = Phaser.Math.Distance.Between(wx, wy, u.x, u.y);
       if (d <= bd) { bd = d; best = u; }
     }

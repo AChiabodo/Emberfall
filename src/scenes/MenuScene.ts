@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { VIEW_W, VIEW_H } from '../config';
 import { readSave } from '../save';
 import { readAIPrefs, cycleDifficulty, cycleBehaviour } from '../systems/aiPrefs';
-import { AI_DIFFICULTIES, AI_BEHAVIOURS } from '../data';
+import { AI_DIFFICULTIES, AI_BEHAVIOURS, MATCH_SETUPS, MATCH_SETUP_IDS, DEFAULT_MATCH_SETUP } from '../data';
 import { sfx } from '../utils/audio';
 import { DISPLAY_FONT, BODY_FONT, framePanel, woodButton } from '../art/ui';
 import { PAL, UI_COLOR, css } from '../art/palette';
@@ -27,6 +27,16 @@ export class MenuScene extends Phaser.Scene {
     // --- AI selectors: difficulty + style cycling chips, top-right ---
     let dId = readAIPrefs().difficulty;
     let bId = readAIPrefs().behaviour;
+    let setupId = DEFAULT_MATCH_SETUP;
+    const sTxt = this.add.text(VIEW_W - 440, 28, `MATCH: ${MATCH_SETUPS[setupId].name}`, {
+      fontFamily: BODY_FONT, fontSize: '12px', fontStyle: 'bold', color: UI_COLOR.good
+    }).setOrigin(0.5).setDepth(20002);
+    const sB = woodButton(this, VIEW_W - 440, 28, 150, 30, 20001);
+    sB.on('pointerdown', () => {
+      sfx.resume(); sfx.click();
+      setupId = MATCH_SETUP_IDS[(MATCH_SETUP_IDS.indexOf(setupId) + 1) % MATCH_SETUP_IDS.length];
+      sTxt.setText(`MATCH: ${MATCH_SETUPS[setupId].name}`);
+    });
     const dTxt = this.add.text(VIEW_W - 270, 28, `DIFFICULTY: ${AI_DIFFICULTIES[dId].name}`, {
       fontFamily: BODY_FONT, fontSize: '12px', fontStyle: 'bold', color: UI_COLOR.gold
     }).setOrigin(0.5).setDepth(20002);
@@ -76,7 +86,7 @@ export class MenuScene extends Phaser.Scene {
     btn.on('pointerdown', () => {
       sfx.resume();
       sfx.click();
-      this.scene.start('Game', {});
+      this.scene.start('Game', { setup: setupId });
     });
     const cmb = woodButton(this, VIEW_W / 2 + 170, beginY, 320, 56, 20001);
     this.add.text(VIEW_W / 2 + 170, beginY, 'CAMPAIGN', {
