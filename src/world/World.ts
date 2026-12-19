@@ -619,12 +619,15 @@ export class World {
 
   /**
    * Fire a unit's ability at a world point (point mode) or on self.
-   * Same convention as queueUnit/startResearch: an error string on
+   * Validates alive, ownership, cooldown and cast range before anything is
+   * consumed; same convention as queueUnit/startResearch: an error string on
    * rejection (cooldown is not consumed), null on success.
    */
   castAbility(u: Unit, abilityId: string, wx: number, wy: number): string | null {
     if (!u.alive) return 'The caster has fallen';
     const def = abilityDef(abilityId);
+    // ownership comes from the registry list, never from a unit-id special case
+    if (!u.def.abilities.includes(abilityId)) return `${u.def.name} cannot cast ${def.name}`;
     if ((u.abilityCooldowns[abilityId] ?? 0) > 0) return `${def.name} is still recharging`;
     if (def.mode !== 'self' &&
       Phaser.Math.Distance.Between(u.x, u.y, wx, wy) > (def.castRange ?? 0)) {

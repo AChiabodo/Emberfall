@@ -467,9 +467,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     return this.selected.filter((e): e is Unit => e instanceof Unit);
   }
 
-  /** first selected unit owning an ability (hero nova etc.) */
-  private selectedAbilityUnit(): Unit | undefined {
-    return this.selectedUnits().find(u => u.def.abilities.length > 0);
+  /** first selected unit whose def lists this ability id — card, cast and reticle share it */
+  private selectedUnitForAbility(abilityId: string): Unit | undefined {
+    return this.selectedUnits().find(u => u.alive && u.def.abilities.includes(abilityId));
   }
 
   private onRightClick(wx: number, wy: number): void {
@@ -557,7 +557,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   }
 
   private startAbility(abilityId: string): void {
-    const unit = this.selectedAbilityUnit();
+    const unit = this.selectedUnitForAbility(abilityId);
     if (!unit) return;
     const def = abilityDef(abilityId);
     const cd = unit.abilityCooldowns[abilityId] ?? 0;
@@ -579,9 +579,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private tryAbility(wx: number, wy: number): void {
     const abilityId = this.targetingAbility;
-    const unit = this.selectedAbilityUnit();
     this.targetingAbility = null;
-    if (!abilityId || !unit) return;
+    if (!abilityId) return;
+    const unit = this.selectedUnitForAbility(abilityId);
+    if (!unit) return;
     const err = this.world.castAbility(unit, abilityId, wx, wy);
     if (err) this.showToast(err);
   }
@@ -912,7 +913,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const wy = p.y + this.cam.scrollY;
     if (this.targetingAbility) {
       const ab = abilityDef(this.targetingAbility);
-      const caster = this.selectedAbilityUnit();
+      const caster = this.selectedUnitForAbility(this.targetingAbility);
       const out = caster !== undefined &&
         Phaser.Math.Distance.Between(caster.x, caster.y, wx, wy) > (ab.castRange ?? 0);
       if (caster) {
@@ -1390,9 +1391,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         for (const a of u.def.abilities) abilityIds.add(a);
       }
       for (const a of abilityIds) {
-        const owner = this.selectedUnits().find(x => x.def.abilities.includes(a));
+        const caster = this.selectedUnitForAbility(a);
         const def = abilityDef(a);
-        const cd = owner?.abilityCooldowns[a] ?? 0;
+        const cd = caster?.abilityCooldowns[a] ?? 0;
         const acard = abilityCard(def);
         cells.push({
           icon: `icon_${a}`, label: def.name,
