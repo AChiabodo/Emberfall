@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { Entity } from './Entity';
 import type { World } from '../world/World';
 import { TILE, Tile, Team, HARVEST_TIME, CARRY_AMOUNT } from '../config';
-import { unitDef, abilityDef, rankOf, unitStats, sightPx, type UnitDef, type UnitStats, type TempBuff } from '../data';
+import { unitDef, rankOf, unitStats, sightPx, type UnitDef, type UnitStats, type TempBuff } from '../data';
 import { sfx } from '../utils/audio';
 import { findPath, pathToPixels } from '../world/Pathfinding';
 
@@ -184,15 +184,10 @@ export class Unit extends Entity {
     for (const k of Object.keys(this.abilityCooldowns)) {
       if (this.abilityCooldowns[k] > 0) this.abilityCooldowns[k] -= dt;
     }
-    // autocast: support casters mend the most-wounded ally in range whenever
-    // the cooldown is ready; casting never cancels the current order
-    for (const id of this.def.abilities) {
-      const ab = abilityDef(id);
-      if (ab.auto !== 'wounded-ally') continue;
-      if ((this.abilityCooldowns[id] ?? 0) > 0) continue;
-      const target = world.woundedAllyInRange(this, ab.castRange ?? 0);
-      if (target) world.castAbility(this, id, target.x, target.y);
-    }
+    // autocast: support casters mend the most-wounded team mate in range when
+    // the cooldown is ready; casting never cancels the current order. Target
+    // choice and effect live behind World (one rule for manual and auto casts).
+    world.autoCast(this);
 
     switch (this.state) {
       case 'idle': {

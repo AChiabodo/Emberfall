@@ -116,14 +116,15 @@ export class Building extends Entity {
       this.refineTimer = 0;
     }
 
-    // Aura (e.g. moon well): slow mending of friendly tagged units nearby
+    // Aura (e.g. moon well): slow mending of friendly tagged units nearby;
+    // the scope rule and the hp write both live in World
     const aura = this.def.aura;
     if (aura && !this.underConstruction && (!aura.nightOnly || world.dayNight.isNight)) {
       for (const u of world.units) {
-        if (!u.alive || u.team !== this.team || u.hp >= u.maxHp) continue;
+        if (!u.alive || !world.canHeal(this.team, u.team) || u.hp >= u.maxHp) continue;
         if (!aura.tags.some(tag => u.def.tags.includes(tag))) continue;
         if (Phaser.Math.Distance.Between(u.x, u.y, this.x, this.y) <= aura.radius) {
-          u.hp = Math.min(u.maxHp, u.hp + aura.heal * dt);
+          world.healUnit(u, aura.heal * dt);
         }
       }
     }

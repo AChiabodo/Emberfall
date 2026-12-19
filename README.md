@@ -105,11 +105,15 @@ Everything is data-first; the registries in `src/data/index.ts` pick it up autom
    card, AI mix and texture keys (`unit_<id>_<team>`, `bld_<id>_<team>`, `cmd_<id>`,
    `icon_<upgradeId|abilityId>`) with no scene changes. If a name is too long for a command-cell
    label, set `cardLabel` — the grid prints `cellLabel(def)`, tooltips keep the full `name`.
-   Ability numbers (`castRange`, `radius`, `damage`, `heal`, `duration`, `auto`) live only on the
-   `AbilityDef`; effects and cards read them, never a copy. UI text resolves ids through
+   Ability numbers (`castRange`, `radius`, `damage`, `heal`, `duration`, `auto`, `requiresWounded`)
+   live only on the `AbilityDef`; effect bodies (in `src/systems/abilities.ts`) and cards read
+   them, never a copy. UI text resolves ids through
    `contentName`/`cellName` in `src/data/inspect.ts`. A unit casts only the ability ids listed in
    its `abilities` array: the command card shows one cell per ability id across the selection and
-   each cell always casts through the owning selected unit. Building behaviour stays on the def
+   each cell always casts through the owning selected unit. Healing scope (own team only, never
+   across an alliance), target selection and the hp write live in `World`
+   (`canHeal`/`unitTargetAt`/`woundedTeamMate`/`healUnit`); effects never re-search targets.
+   Building behaviour stays on the def
    too (`attack`, `aura`, `refine` for the Moon Distillery's gold→moonstone night conversion,
    `upgradesTo`); `buildingFacts` renders them into panel rows and tooltips.
 2. **Art**: add a drawer to `UNIT_DRAWERS` / `BUILDING_DRAWERS` in `src/art/` (16px art baked ×2,

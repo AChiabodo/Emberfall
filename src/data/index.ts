@@ -14,7 +14,6 @@ import { FACTIONS } from './factions';
 
 export type { UnitDef, BuildingDef, UpgradeDef, AbilityDef, FactionDef, AiProfile, Cost } from './types';
 export { UNITS, BUILDINGS, UPGRADES, ABILITIES, FACTIONS };
-export { ABILITY_EFFECTS } from './abilities';
 export { RANKS, KILL_XP, RAZE_XP, rankOf, unitStats, sightPx, moonInterval, moonIncomeOf, upgradesAffecting } from './stats';
 export type { UnitStats, RankDef, TempBuff } from './stats';
 export { costLine, cellLabel, contentName, cellName, unitFacts, buildingFacts, upgradeEffectLines, unitCard, buildingCard, upgradeCard, abilityCard } from './inspect';

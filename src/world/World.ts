@@ -13,9 +13,10 @@ import {
 import {
   buildingDef, unitDef, upgradeDef, abilityDef, factionDef,
   UNITS, BUILDINGS, UPGRADES,
-  ABILITY_EFFECTS, KILL_XP, RAZE_XP, moonInterval as intervalFor, moonIncomeOf,
-  matchSetup, type UpgradeDef, type MatchSetup
+  KILL_XP, RAZE_XP, moonInterval as intervalFor, moonIncomeOf,
+  matchSetup, type UpgradeDef, type MatchSetup, type AbilityDef
 } from '../data';
+import { applyAbility, hasAbilityEffect, type AbilityTarget } from '../systems/abilities';
 import { sfx } from '../utils/audio';
 import { buildTerrainTexture } from '../textures';
 
@@ -380,17 +381,40 @@ export class World {
     return best;
   }
 
-  /**
-   * Most-wounded unit of the caster's own team within range: lowest hp
-   * fraction, ties broken by distance. Heal scope is own-team only (mend
-   * never crosses an alliance), matching the mend-heal effect body.
-   */
-  woundedAllyInRange(caster: Unit, range: number): Unit | null {
+  // ----------------------------------------------------------
+  // Healing & ability targeting (one rule for every heal path)
+  // ----------------------------------------------------------
+  /** Own-team heal scope: mend and auras never cross an alliance. */
+  canHeal(healerTeam: Team, targetTeam: Team): boolean { return healerTeam === targetTeam; }
+
+  /** Single place that writes healed hp: clamps to maxHp, returns hp actually restored. */
+  healUnit(unit: Unit, amount: number): number {
+    if (!unit.alive || amount <= 0) return 0;
+    const before = unit.hp;
+    unit.hp = Math.min(unit.maxHp, unit.hp + amount);
+    return unit.hp - before;
+  }
+
+  /** Unit-mode target: nearest own-team unit to the cast point within the click slop. */
+  unitTargetAt(caster: Unit, wx: number, wy: number, radius: number): Unit | null {
+    let best: Unit | null = null;
+    let bd = radius;
+    for (const u of this.units) {
+      if (!u.alive || !this.canHeal(caster.team, u.team)) continue;
+      const d = Phaser.Math.Distance.Between(wx, wy, u.x, u.y);
+      if (d <= bd) { bd = d; best = u; }
+    }
+    return best;
+  }
+
+  /** Autocast target: most-wounded own-team unit in range (lowest hp fraction, ties by distance). */
+  woundedTeamMate(caster: Unit, range: number): Unit | null {
     let best: Unit | null = null;
     let bestFrac = 1;
     let bestDist = Infinity;
-    for (const u of this.unitsOf(caster.team)) {
+    for (const u of this.units) {
       if (u === caster || !u.alive || u.hp >= u.maxHp) continue;
+      if (!this.canHeal(caster.team, u.team)) continue;
       const d = Phaser.Math.Distance.Between(caster.x, caster.y, u.x, u.y);
       if (d > range) continue;
       const frac = u.hp / u.maxHp;
@@ -401,6 +425,12 @@ export class World {
       }
     }
     return best;
+  }
+
+  /** Live enemy units of `team` inside a radius — the AoE rule uses the alliance relation. */
+  hostilesInRadius(team: Team, wx: number, wy: number, radius: number): Unit[] {
+    return this.units.filter(u => u.alive && this.areEnemies(team, u.team) &&
+      Phaser.Math.Distance.Between(wx, wy, u.x, u.y) <= radius);
   }
 
   /** Enemy entities under the cursor (for right-click attack orders).
@@ -663,9 +693,11 @@ export class World {
 
   /**
    * Fire a unit's ability at a world point (point mode) or on self.
-   * Validates alive, ownership, cooldown and cast range before anything is
-   * consumed; same convention as queueUnit/startResearch: an error string on
-   * rejection (cooldown is not consumed), null on success.
+   * Validates alive, ownership, cooldown, cast range and (unit mode) the
+   * resolved target before anything is consumed; same convention as
+   * queueUnit/startResearch: error string on rejection (cooldown untouched),
+   * null on success. Target selection lives here, so effect bodies only
+   * apply themselves to the target they are handed.
    */
   castAbility(u: Unit, abilityId: string, wx: number, wy: number): string | null {
     if (!u.alive) return 'The caster has fallen';
@@ -677,24 +709,39 @@ export class World {
       Phaser.Math.Distance.Between(u.x, u.y, wx, wy) > (def.castRange ?? 0)) {
       return `${def.name} is out of range`;
     }
-    let target: Unit | null = null;
+    const target: AbilityTarget = { x: wx, y: wy };
     if (def.mode === 'unit') {
-      let bd = def.radius ?? 0;
-      // unit-mode targets are the caster's own team, matching the heal scope
-      for (const a of this.unitsOf(u.team)) {
-        if (!a.alive) continue;
-        const d = Phaser.Math.Distance.Between(wx, wy, a.x, a.y);
-        if (d <= bd) { bd = d; target = a; }
-      }
-      if (!target) return `${def.name} needs a valid target`;
-      if (def.effect === 'mend-heal' && target.hp >= target.maxHp) {
-        return `${def.name} needs a wounded ally`;
-      }
+      const picked = this.unitTargetAt(u, wx, wy, def.radius ?? 0);
+      if (!picked) return `${def.name} needs a valid target`;
+      if (def.requiresWounded && picked.hp >= picked.maxHp) return `${def.name} needs a wounded ally`;
+      target.unit = picked;
     }
-    const effect = ABILITY_EFFECTS[def.effect];
-    if (!effect) return `${def.name} has no effect registered`;
+    return this.commitCast(u, abilityId, def, target);
+  }
+
+  /**
+   * Autocast: a support caster mends the most-wounded team mate in range
+   * without cancelling its current order. The chosen target is passed
+   * straight through commitCast — resolved once, never re-picked by coords.
+   */
+  autoCast(u: Unit): void {
+    if (!u.alive) return;
+    for (const id of u.def.abilities) {
+      const def = abilityDef(id);
+      if (def.auto !== 'wounded-ally') continue;
+      if ((u.abilityCooldowns[id] ?? 0) > 0) continue;
+      const picked = this.woundedTeamMate(u, def.castRange ?? 0);
+      if (!picked) continue;
+      if (def.requiresWounded && picked.hp >= picked.maxHp) continue;
+      this.commitCast(u, id, def, { x: picked.x, y: picked.y, unit: picked });
+    }
+  }
+
+  /** Shared cast tail: the effect must exist, the cooldown is spent, the effect runs. */
+  private commitCast(u: Unit, abilityId: string, def: AbilityDef, target: AbilityTarget): string | null {
+    if (!hasAbilityEffect(def.effect)) return `${def.name} has no effect registered`;
     u.abilityCooldowns[abilityId] = def.cooldown;
-    effect(this, u, wx, wy, def);
+    applyAbility(this, u, def, target);
     return null;
   }
 

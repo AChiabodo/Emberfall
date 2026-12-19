@@ -22,7 +22,7 @@ export class AbilitiesLayer implements AILayer {
         if ((u.abilityCooldowns[id] ?? 0) > 0) continue;
         if (ab.mode === 'point') this.castPoint(ctx, u, id, ab);
         else if (ab.mode === 'self') this.castSelf(ctx, u, id);
-        // unit-mode (mend) autocasts in Unit.update — skip
+        // unit-mode (mend) autocasts via World.autoCast — skip
       }
     }
   }

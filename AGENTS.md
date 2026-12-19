@@ -28,11 +28,12 @@ never when the code merely compiles.
   not here.
 - `src/data/` — `types.ts` (UnitDef/BuildingDef/UpgradeDef/AbilityDef/FactionDef, each with
   `role`/`notes`; optional `cardLabel` for command-cell labels; AbilityDef carries the ability
-  numbers), `stats.ts` (rank curve + stat pipeline), `inspect.ts` (defs → panel rows and tooltip
+  numbers incl. `requiresWounded`; auras/refine numbers on BuildingDef), `stats.ts` (rank curve +
+  stat pipeline), `inspect.ts` (defs → panel rows and tooltip
   cards; `contentName`/`cellName`/`cellLabel` resolve display names; no Phaser/entity imports),
-  per-entity def files and `factions.ts` (AI profiles), `ai.ts` (difficulty/behaviour rows +
-  shared `AI_TUNING`), `matches.ts` (match rosters: slots + alliances).
-  Registries in `index.ts` are the only lookup surface.
+  per-entity def files (`abilities.ts` is pure defs — no sim imports), `factions.ts` (AI
+  profiles), `ai.ts` (difficulty/behaviour rows + shared `AI_TUNING`), `matches.ts` (match
+  rosters: slots + alliances). Registries in `index.ts` are the only lookup surface.
 - `src/campaign/` — `types.ts` (MissionDef), `runner.ts` (event-bus driven objective/trigger eval),
   `state.ts` (`CAMPAIGN_KEY` progress), `missions/` one data file per mission + `index.ts` registry.
 - `src/save.ts` — save schema v2 (string ids, seed + deltas, per-team `gold/moon/upgrades`,
@@ -45,6 +46,8 @@ never when the code merely compiles.
 - `src/entities/` — `Entity` base; `Unit`, `Building`, `Projectile` own their own state and motion.
 - `src/world/` — `TileMap`, `Pathfinding`, `Fog`, `DayNight`; `World` mediates orders, combat,
   economy, spawns. Entities never reach across into each other; go through `World`.
+- `src/systems/abilities.ts` — ability effect bodies keyed by `AbilityDef.effect`;
+  `applyAbility(world, caster, def, target)` runs the effect on the target World already resolved.
 - `src/systems/AIController.ts` — thin commander orchestrator: ticks the layers in `ai/layers/`
   (economy, build, research, production, military, abilities) over a shared `AIContext`
   (`ai/context.ts`); `src/systems/aiPrefs.ts` persists the menu's difficulty/style choice.
@@ -102,13 +105,21 @@ never when the code merely compiles.
   `objSig`, `cmdSig`, `camPan`, drag/pan anchors, `briefingOpen`) or a restart inherits stale HUD
   and camera state.
 - **Ability balance lives on `AbilityDef`**: `castRange` (caster→target point), `radius` (blast /
-  click slop), `damage`, `heal`, `duration` and `auto`. `World.castAbility` validates range and
-  target *before* consuming the cooldown and returns an error string; effect bodies and cards read
-  the def, never a copied constant. **Ownership is registry data**: a unit casts only the ability
+  click slop), `damage`, `heal`, `duration`, `auto` and the data target rule `requiresWounded`.
+  `World.castAbility` validates range and target *before* consuming the cooldown and returns an
+  error string; effect bodies and cards read the def, never a copied constant. **Ownership is
+  registry data**: a unit casts only the ability
   ids in its `def.abilities`; `castAbility` rejects non-owners with `<Unit> cannot cast <Ability>`
   and consumes nothing, and the command card, `startAbility`, `tryAbility` and `drawTargeting`
   all resolve the caster through `GameScene.selectedUnitForAbility(abilityId)` — the first
   selected owner of that id. No generic first-caster helper returns.
+- **Healing/targeting has one owner**: `World.canHeal` (own-team scope — heals never cross an
+  alliance), `World.healUnit` (the only hp write for mend and auras), `unitTargetAt` /
+  `woundedTeamMate` (the one target rule for manual unit-mode casts and autocast) and
+  `hostilesInRadius` (AoE uses `areEnemies`). `castAbility` resolves the target once;
+  `commitCast` → `applyAbility` hands it to the effect body in `src/systems/abilities.ts`,
+  which never re-searches units nor compares `team ===` directly. `Unit.update` only calls
+  `World.autoCast(this)`; the Moon Well aura delegates its hp write to `world.healUnit`.
 - **Support units are the `support` tag**, never a damage value: upgrades can add damage to a
   caster without turning it into a skirmisher. Tag-gated rules (no chase, autocast mend) read
   `def.tags`.

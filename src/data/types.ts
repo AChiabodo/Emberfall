@@ -116,7 +116,9 @@ export interface AbilityDef {
   heal?: number;            // unit-mode heal amount
   duration?: number;        // seconds, self mode
   auto?: 'wounded-ally';    // support casters fire it on their own
-  effect: string;           // key into the ability effect registry
+  /** unit-mode: the picked target must be below max hp (heals); engine reads this, never the effect id */
+  requiresWounded?: boolean;
+  effect: string;           // key into the ability effect registry in systems/abilities
 }
 
 export interface AiProfile {
