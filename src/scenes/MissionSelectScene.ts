@@ -10,7 +10,7 @@ import { loadCampaign, isUnlocked, type CampaignState } from '../campaign/state'
 import type { MissionDef } from '../campaign/types';
 import { sfx } from '../utils/audio';
 import { DISPLAY_FONT, BODY_FONT, framePanel, woodButton } from '../art/ui';
-import { PAL } from '../art/palette';
+import { PAL, UI_COLOR, css } from '../art/palette';
 
 export class MissionSelectScene extends Phaser.Scene {
   private state!: CampaignState;
@@ -21,7 +21,7 @@ export class MissionSelectScene extends Phaser.Scene {
   constructor() { super('MissionSelect'); }
 
   create(): void {
-    this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x171310);
+    this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, PAL.uiPanelDeep);
     for (let i = 0; i < 70; i++) {
       const x = (i * 137.5) % VIEW_W;
       const y = (i * 89.3) % VIEW_H;
@@ -31,14 +31,14 @@ export class MissionSelectScene extends Phaser.Scene {
     this.state = loadCampaign();
 
     this.add.text(VIEW_W / 2, 64, 'THE CAMPAIGN', {
-      fontFamily: DISPLAY_FONT, fontSize: '44px', fontStyle: 'bold', color: '#f0c25a'
+      fontFamily: DISPLAY_FONT, fontSize: '44px', fontStyle: 'bold', color: UI_COLOR.gold
     }).setOrigin(0.5);
     this.add.text(VIEW_W / 2, 102, 'hold the hill, learn the night, break the Coven', {
-      fontFamily: BODY_FONT, fontSize: '14px', color: '#bfae8f'
+      fontFamily: BODY_FONT, fontSize: '14px', color: UI_COLOR.dim
     }).setOrigin(0.5);
     if (this.state.corrupt) {
       this.add.text(VIEW_W / 2, 126, 'stored campaign progress was corrupt — a fresh campaign begins', {
-        fontFamily: BODY_FONT, fontSize: '12px', fontStyle: 'italic', color: '#c4453a'
+        fontFamily: BODY_FONT, fontSize: '12px', fontStyle: 'italic', color: UI_COLOR.warn
       }).setOrigin(0.5);
     }
 
@@ -50,12 +50,12 @@ export class MissionSelectScene extends Phaser.Scene {
       const btn = woodButton(this, 250, y + 45, 440, 90, 20001);
       const label = this.add.text(50, y + 16, `${m.index}.  ${m.title}`, {
         fontFamily: DISPLAY_FONT, fontSize: '20px', fontStyle: 'bold',
-        color: unlocked ? '#f0e6d2' : '#7a6a52'
+        color: unlocked ? UI_COLOR.text : UI_COLOR.muted
       }).setDepth(20002);
       const status = this.add.text(50, y + 48,
         done ? 'completed ✓' : unlocked ? 'ready — click to deploy' : `locked — finish mission ${MISSIONS.find(x => x.id === m.unlockedBy)?.index ?? '?'}`, {
         fontFamily: BODY_FONT, fontSize: '13px',
-        color: done ? '#9acd5a' : unlocked ? '#b8f0f0' : '#7a6a52'
+        color: done ? UI_COLOR.good : unlocked ? UI_COLOR.moon : UI_COLOR.muted
       }).setDepth(20002);
       if (!unlocked) { btn.setAlpha(0.55); label.setAlpha(0.7); status.setAlpha(0.8); }
       btn.on('pointerdown', () => {
@@ -69,18 +69,18 @@ export class MissionSelectScene extends Phaser.Scene {
     // briefing preview on the right
     framePanel(this, 850, 385, 620, 470, 20001);
     this.detailTitle = this.add.text(560, 170, '', {
-      fontFamily: DISPLAY_FONT, fontSize: '24px', fontStyle: 'bold', color: '#f0c25a'
+      fontFamily: DISPLAY_FONT, fontSize: '24px', fontStyle: 'bold', color: UI_COLOR.gold
     }).setDepth(20002);
     this.emblem = this.add.image(1120, 190, 'emblem_0').setScale(1.4).setDepth(20002);
     this.detailBody = this.add.text(560, 210, '', {
-      fontFamily: BODY_FONT, fontSize: '13px', color: '#e8dcc0',
+      fontFamily: BODY_FONT, fontSize: '13px', color: UI_COLOR.body,
       wordWrap: { width: 580 }, lineSpacing: 5
     }).setDepth(20002);
     this.preview(MISSIONS[0]);
 
     const back = woodButton(this, VIEW_W / 2, 660, 260, 46, 20001);
     this.add.text(VIEW_W / 2, 660, 'BACK TO MENU', {
-      fontFamily: DISPLAY_FONT, fontSize: '16px', color: '#f0e6d2'
+      fontFamily: DISPLAY_FONT, fontSize: '16px', color: UI_COLOR.text
     }).setOrigin(0.5).setDepth(20002);
     back.on('pointerdown', () => { sfx.click(); this.scene.start('Menu'); });
   }

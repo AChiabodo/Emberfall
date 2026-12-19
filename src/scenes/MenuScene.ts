@@ -3,13 +3,13 @@ import { VIEW_W, VIEW_H } from '../config';
 import { readSave } from '../save';
 import { sfx } from '../utils/audio';
 import { DISPLAY_FONT, BODY_FONT, framePanel, woodButton } from '../art/ui';
-import { PAL } from '../art/palette';
+import { PAL, UI_COLOR, css } from '../art/palette';
 
 export class MenuScene extends Phaser.Scene {
   constructor() { super('Menu'); }
 
   create(): void {
-    this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, 0x171310);
+    this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, PAL.uiPanelDeep);
 
     // sparse ember stars keep the night mood without modern gloss
     for (let i = 0; i < 70; i++) {
@@ -30,23 +30,23 @@ export class MenuScene extends Phaser.Scene {
 
     // --- title: serif display face over carved shadow ---
     this.add.text(VIEW_W / 2 + 3, 113, 'EMBERFALL', {
-      fontFamily: DISPLAY_FONT, fontSize: '74px', fontStyle: 'bold', color: '#0d0a08'
+      fontFamily: DISPLAY_FONT, fontSize: '74px', fontStyle: 'bold', color: css(PAL.outline)
     }).setOrigin(0.5);
     this.add.text(VIEW_W / 2, 110, 'EMBERFALL', {
-      fontFamily: DISPLAY_FONT, fontSize: '74px', fontStyle: 'bold', color: '#f0c25a'
+      fontFamily: DISPLAY_FONT, fontSize: '74px', fontStyle: 'bold', color: UI_COLOR.gold
     }).setOrigin(0.5);
     this.add.text(VIEW_W / 2, 168, 'TWILIGHT ACCORD', {
-      fontFamily: DISPLAY_FONT, fontSize: '22px', color: '#e8dcc0'
+      fontFamily: DISPLAY_FONT, fontSize: '22px', color: UI_COLOR.body
     }).setOrigin(0.5);
     this.add.text(VIEW_W / 2, 196, 'an RTS where night is both danger and fortune', {
-      fontFamily: BODY_FONT, fontSize: '14px', color: '#bfae8f'
+      fontFamily: BODY_FONT, fontSize: '14px', color: UI_COLOR.dim
     }).setOrigin(0.5);
     this.add.rectangle(VIEW_W / 2, 184, 420, 2, PAL.uiGoldDim);
 
     // --- begin + campaign buttons ---
     const btn = woodButton(this, VIEW_W / 2 - 170, beginY, 320, 56, 20001);
     this.add.text(VIEW_W / 2 - 170, beginY, 'BEGIN THE SKIRMISH', {
-      fontFamily: DISPLAY_FONT, fontSize: '18px', color: '#f0e6d2'
+      fontFamily: DISPLAY_FONT, fontSize: '18px', color: UI_COLOR.text
     }).setOrigin(0.5).setDepth(20002);
     btn.on('pointerdown', () => {
       sfx.resume();
@@ -55,7 +55,7 @@ export class MenuScene extends Phaser.Scene {
     });
     const cmb = woodButton(this, VIEW_W / 2 + 170, beginY, 320, 56, 20001);
     this.add.text(VIEW_W / 2 + 170, beginY, 'CAMPAIGN', {
-      fontFamily: DISPLAY_FONT, fontSize: '18px', color: '#f0e6d2'
+      fontFamily: DISPLAY_FONT, fontSize: '18px', color: UI_COLOR.text
     }).setOrigin(0.5).setDepth(20002);
     cmb.on('pointerdown', () => {
       sfx.resume();
@@ -67,7 +67,7 @@ export class MenuScene extends Phaser.Scene {
     if (hasSave) {
       const cb = woodButton(this, VIEW_W / 2, contY, 320, 44, 20001);
       this.add.text(VIEW_W / 2, contY, 'CONTINUE SAVED SKIRMISH', {
-        fontFamily: BODY_FONT, fontSize: '15px', color: '#b8f0f0'
+        fontFamily: BODY_FONT, fontSize: '15px', color: UI_COLOR.moon
       }).setOrigin(0.5).setDepth(20002);
       cb.on('pointerdown', () => {
         sfx.resume();
@@ -81,17 +81,17 @@ export class MenuScene extends Phaser.Scene {
     this.card(150, cardY, 470, 250, 'THE TWO HOUSES');
     this.add.image(196, cardY + 62, 'emblem_0').setScale(1.2).setDepth(20002);
     this.add.text(232, cardY + 40, 'ASH PACT  (you)', {
-      fontFamily: BODY_FONT, fontSize: '15px', fontStyle: 'bold', color: '#9fc4e8'
+      fontFamily: BODY_FONT, fontSize: '15px', fontStyle: 'bold', color: css(PAL.team0.hi)
     }).setDepth(20002);
     this.add.text(232, cardY + 62, 'Steel and ember. Keeps burn\nbright by day and hold the line.', {
-      fontFamily: BODY_FONT, fontSize: '12px', color: '#e8dcc0', lineSpacing: 4
+      fontFamily: BODY_FONT, fontSize: '12px', color: UI_COLOR.body, lineSpacing: 4
     }).setDepth(20002);
     this.add.image(196, cardY + 160, 'emblem_1').setScale(1.2).setDepth(20002);
     this.add.text(232, cardY + 138, 'NIGHT COVEN  (enemy)', {
-      fontFamily: BODY_FONT, fontSize: '15px', fontStyle: 'bold', color: '#d06a52'
+      fontFamily: BODY_FONT, fontSize: '15px', fontStyle: 'bold', color: css(PAL.team1.hi)
     }).setDepth(20002);
     this.add.text(232, cardY + 160, 'Raiders of the dark. They strike\nwhen the torches go out.', {
-      fontFamily: BODY_FONT, fontSize: '12px', color: '#e8dcc0', lineSpacing: 4
+      fontFamily: BODY_FONT, fontSize: '12px', color: UI_COLOR.body, lineSpacing: 4
     }).setDepth(20002);
 
     this.card(660, cardY, 470, 250, 'FIELD CONTROLS');
@@ -104,26 +104,26 @@ export class MenuScene extends Phaser.Scene {
       'ESC   pause menu / cancel · H  manual'
     ];
     this.add.text(690, cardY + 42, controls.join('\n'), {
-      fontFamily: BODY_FONT, fontSize: '13px', color: '#e8dcc0', lineSpacing: 10
+      fontFamily: BODY_FONT, fontSize: '13px', color: UI_COLOR.body, lineSpacing: 10
     }).setDepth(20002);
 
     // --- twist strip ---
     framePanel(this, VIEW_W / 2, stripY, 980, 118, 20001, true);
     this.add.text(VIEW_W / 2, stripY - 34, 'WHEN NIGHT FALLS', {
-      fontFamily: DISPLAY_FONT, fontSize: '16px', fontStyle: 'bold', color: '#b8f0f0'
+      fontFamily: DISPLAY_FONT, fontSize: '16px', fontStyle: 'bold', color: UI_COLOR.moon
     }).setOrigin(0.5).setDepth(20002);
     this.add.text(VIEW_W / 2, stripY,
       'Your Keeps distill moonstone in the dark — recruit Nightshades (night only), fast shades that\n' +
       'see in the blackness and hit harder after dusk. But vision shrinks for everyone else…\n' +
       'Raze every Night Coven building to win.', {
-      fontFamily: BODY_FONT, fontSize: '12px', color: '#e8dcc0', align: 'center', lineSpacing: 5
+      fontFamily: BODY_FONT, fontSize: '12px', color: UI_COLOR.body, align: 'center', lineSpacing: 5
     }).setOrigin(0.5).setDepth(20002);
   }
 
   private card(x: number, y: number, w: number, h: number, title: string): void {
     framePanel(this, x + w / 2, y + h / 2, w, h, 20001);
     this.add.text(x + 24, y + 16, title, {
-      fontFamily: DISPLAY_FONT, fontSize: '17px', fontStyle: 'bold', color: '#f0c25a'
+      fontFamily: DISPLAY_FONT, fontSize: '17px', fontStyle: 'bold', color: UI_COLOR.gold
     }).setDepth(20002);
     this.add.rectangle(x + w / 2, y + 40, w - 48, 1, PAL.uiGoldDim).setDepth(20002);
   }

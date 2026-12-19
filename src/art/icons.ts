@@ -271,6 +271,18 @@ export function drawIcons(scene: Phaser.Scene): void {
     px.px(8, 4, PAL.gold.hi);
     px.rect(3, 13, 4, 1, PAL.timber.base);
   });
+
+  // veterancy pip: 4x4 gold chevron baked to 8x8 px
+  {
+    const px = new Px(4, 4);
+    px.px(0, 2, PAL.gold.base);
+    px.px(3, 2, PAL.gold.base);
+    px.px(1, 2, PAL.gold.hi);
+    px.px(2, 2, PAL.gold.hi);
+    px.px(1, 3, PAL.gold.light);
+    px.px(2, 3, PAL.gold.light);
+    px.bake(scene, 'icon_rank', 2);
+  }
 }
 
 /** faction emblems: shield + sigil, 24x24 art baked x2 */

@@ -50,8 +50,33 @@ export const PAL = {
   uiParchmentDim: 0xc9b98f,
   uiInk: 0x3a2c1e,
   uiText: 0xf0e6d2,
-  uiTextDim: 0xbfae8f
+  uiTextDim: 0xbfae8f,
+
+  // --- status / FX tones: named so scene code never inlines hex ---
+  good: 0x9acd5a,
+  warn: 0xc4453a,
+  amber: 0xe8b23c,
+  boxSel: 0x7cfc00,
+  boxOk: 0x66ff88,
+  boxBad: 0xff5555,
+  ghostBad: 0xff7777,
+  mapBg: 0x0d1024,
+  night: 0x14234a,
+  shade: 0x0d0a08
 };
+
+/** Phaser text colours: the only string colours scenes may use. */
+export const UI_COLOR = {
+  text: '#f0e6d2',
+  dim: '#bfae8f',
+  gold: '#f0c25a',
+  moon: '#b8f0f0',
+  warn: '#d06a52',
+  good: '#9acd5a',
+  ink: '#3a2c1e',
+  body: '#e8dcc0',
+  muted: '#8a7a5c'
+} as const;
 
 export const DISPLAY_FONT = 'Georgia, "Palatino Linotype", "Book Antiqua", serif';
 export const BODY_FONT = '"Segoe UI", "Trebuchet MS", Verdana, sans-serif';

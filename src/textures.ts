@@ -10,6 +10,7 @@ import { Px } from './art/pixel';
 import { drawUnit } from './art/units';
 import { drawBuilding } from './art/buildings';
 import { drawIcons, drawEmblems, drawFx } from './art/icons';
+import { drawUiTextures } from './art/ui';
 import { unitIds, buildingIds, buildingDef } from './data';
 
 export function createAllTextures(scene: Phaser.Scene): void {
@@ -27,6 +28,7 @@ export function createAllTextures(scene: Phaser.Scene): void {
     }
   }
   drawIcons(scene);
+  drawUiTextures(scene);
   drawEmblems(scene);
   drawFx(scene);
 }
