@@ -4,7 +4,8 @@
 // Anything shown as selectable is startable.
 // ============================================================
 import * as Phaser from 'phaser';
-import { VIEW_W, VIEW_H } from '../config';
+import { VIEW_W, VIEW_H, MAX_TEAMS } from '../config';
+import { factionDef } from '../data';
 import { MISSIONS } from '../campaign';
 import { loadCampaign, isUnlocked, type CampaignState } from '../campaign/state';
 import type { MissionDef } from '../campaign/types';
@@ -47,19 +48,25 @@ export class MissionSelectScene extends Phaser.Scene {
       fontFamily: BODY_FONT, fontSize: '13px', fontStyle: 'italic', color: UI_COLOR.warn
     }).setOrigin(0.5).setDepth(20002).setVisible(false);
 
-    // mission rows on the left
+    // mission rows on the left — size dynamically so adding missions never overflows
+    const listTop = 166;
+    const listBottom = 618;
+    const count = Math.max(1, MISSIONS.length);
+    const step = Math.min(114, Math.floor((listBottom - listTop) / count));
+    const cardH = Math.max(66, step - 14);
     MISSIONS.forEach((m, i) => {
-      const y = 190 + i * 130;
+      const y = listTop + i * step;
       const unlocked = isUnlocked(this.state, m.unlockedBy);
       const done = this.state.completed.includes(m.id);
-      const btn = woodButton(this, 250, y + 45, 440, 90, 20001);
-      const label = this.add.text(50, y + 16, `${m.index}.  ${m.title}`, {
-        fontFamily: DISPLAY_FONT, fontSize: '20px', fontStyle: 'bold',
+      const btn = woodButton(this, 250, y + cardH / 2, 440, cardH, 20001);
+      const house = factionDef(m.faction).name;
+      const label = this.add.text(50, y + Math.round(cardH * 0.16), `${m.index}.  ${m.title}  ·  ${house}`, {
+        fontFamily: DISPLAY_FONT, fontSize: cardH >= 80 ? '18px' : '16px', fontStyle: 'bold',
         color: unlocked ? UI_COLOR.text : UI_COLOR.muted
       }).setDepth(20002);
-      const status = this.add.text(50, y + 48,
+      const status = this.add.text(50, y + Math.round(cardH * 0.56),
         done ? 'completed ✓' : unlocked ? 'ready — click to deploy' : `locked — finish mission ${MISSIONS.find(x => x.id === m.unlockedBy)?.index ?? '?'}`, {
-        fontFamily: BODY_FONT, fontSize: '13px',
+        fontFamily: BODY_FONT, fontSize: '12px',
         color: done ? UI_COLOR.good : unlocked ? UI_COLOR.moon : UI_COLOR.muted
       }).setDepth(20002);
       if (!unlocked) { btn.setAlpha(0.55); label.setAlpha(0.7); status.setAlpha(0.8); }
@@ -102,8 +109,9 @@ export class MissionSelectScene extends Phaser.Scene {
   }
 
   private preview(m: MissionDef): void {
-    this.detailTitle.setText(`${m.index}. ${m.title}`);
-    this.emblem?.setTexture(m.faction === 'ash' ? 'emblem_0' : 'emblem_1');
+    const house = factionDef(m.faction);
+    this.detailTitle.setText(`${m.index}. ${m.title} — ${house.name}`);
+    this.emblem?.setTexture(`emblem_${house.team % MAX_TEAMS}`);
     const lines = m.briefing.paragraphs.map(p => `“${p}”`);
     lines.push('');
     lines.push('OBJECTIVES:');

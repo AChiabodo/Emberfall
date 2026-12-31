@@ -7,12 +7,15 @@ a **dynamic day/night cycle** and a second resource — **moonstone** — that o
 
 - **Day/Night cycle** (75s day / 45s night): at night the world darkens, and *all vision except
   Nightshades shrinks by ~45%*. Raids happen in the dark.
-- **Moonstone economy**: completed Keeps distill moonstone while night lasts. It funds the
-  **NightShade** — a fast, hard-hitting unit that can *only be recruited at night* and sees (and
-  buffs) in the dark. Gold funds everything else, so night forces a gamble: expand your night
-  economy or turtle and guard your miners. The Night Coven can also raise a **Moon Distillery**
-  (200 gold): at night it transmutes 40 gold into 10 moonstone every 18 s (20 moonstone for 80
-  gold per full night) — a gold-priced second night economy that stalls when the chest is empty.
+- **Three resources**: **Gold** (mines) + **Wood** (forests — right-click trees with Workers) +
+  **Moonstone** (distilled by Keeps only at night). Costs are data-driven across every def.
+- **Asymmetric houses**:
+  - **Ash Pact** — heavy Gold + Wood steel-and-fortress economy (higher HP/armour, long-reach
+    archers, timber catapults, slow `2.4s`/moon Keep drip).
+  - **Night Coven** — lean Gold/low-Wood blood-alchemy economy (`covenkeep` distills moonstone
+    **2× faster** at `1.2s`/moon, **Moon Distillery** transmutes `30g → 15m` every `12s` at night,
+    and `moonsinger` costs **no moonstone** so Coven stays active during daylight while NightShades
+    and Dreadbrutes bring dusk power spikes).
 - **The AI plays the same rules** — it runs a real economy, build order, research, production,
   defence and night raids (see *AI commanders* below).
 - **Hero + ability**: each side can field one Warden with *Twilight Nova* — a targeted AoE burst.
@@ -96,6 +99,14 @@ Progress lives in `emberfall-campaign-v1` (corrupt data degrades to a fresh camp
   moonstone and a scripted raid.
 - **2. Hold the Dawn** — survive two scripted night waves while keeping the economy alive.
 - **3. Break the Coven** — counterattack: march out and raze the Coven Keep.
+- **4. Dusk of the Coven** — playable Night Coven mission: build a Moon Distillery, chop wood,
+  recruit NightShades at night and raze the Ash Pact Keep (proves campaign is faction-agnostic).
+
+Adding missions (or new factions) needs zero engine changes: use `defineMission(...)` in
+`src/campaign/missions/<id>.ts`, list it in `src/campaign/index.ts`, and `validateMission`
+automatically checks faction/unit/building/upgrade/objective references at startup. Missions
+support any team id (`0..MAX_TEAMS-1`), `extraFactions`, `alliances`, `startWood`,
+`harvestKind: 'gold' | 'wood' | 'any'`, and `grant` actions.
 
 ## Adding content
 
@@ -119,8 +130,9 @@ Everything is data-first; the registries in `src/data/index.ts` pick it up autom
    too (`attack`, `aura`, `refine` for the Moon Distillery's gold→moonstone night conversion,
    `upgradesTo`); `buildingFacts` renders `attack`/`aura`/`refine` into panel rows and tooltips,
    and `upgradesTo` appears in the building card footer.
-2. **Art**: add a drawer to `UNIT_DRAWERS` / `BUILDING_DRAWERS` in `src/art/` (16px art baked ×2,
-   1px outline, contact shadow, team colour blocks) and an icon glyph in `src/art/icons.ts`.
+2. **Art**: add a drawer to `UNIT_DRAWERS` (32×32 native, baked 1:1) / `BUILDING_DRAWERS`
+   (native 32px/tile, `artSize * 2` baked 1:1) in `src/art/` (1px outline, contact shadow,
+   team colour blocks, `crescent()` for transparent moons) and an icon glyph in `src/art/icons.ts`.
    UI chrome textures are baked once by `drawUiTextures` in `src/art/ui.ts`.
 3. **Faction AI**: extend `src/data/factions.ts` — build order, unit mix, raid unit (`raidCount`),
    hero timing (`heroReserve`), research order and passive timing are all profile data the AI reads.
@@ -135,8 +147,8 @@ Everything is data-first; the registries in `src/data/index.ts` pick it up autom
    in logic. `src/data/inspect.ts` turns defs into panel rows and tooltip cards, so UI text is
    generated from the same numbers the sim reads — never a second copy.
 
-Saves are versioned (`emberfall-save-v2`, seed + entity deltas by string id); older or corrupt
-saves are discarded with a toast, never half-applied.
+Saves are versioned (`emberfall-save-v3`, seed + entity deltas by string id incl. wood and
+worker carry kind); older or corrupt saves are discarded with a toast, never half-applied.
 
 ## Design lineage (what we borrow, what stays ours)
 

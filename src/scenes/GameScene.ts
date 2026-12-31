@@ -7,7 +7,7 @@ import { Building } from '../entities/Building';
 import {
   TILE, MAP_W, MAP_H, WORLD_W, WORLD_H, VIEW_W, VIEW_H,
   HUD_TOP, HUD_BOTTOM, MINIMAP_SIZE,
-  Team, Tile, MINIMAP_COLORS, SAVE_KEY, HARVEST_TIME, QUEUE_LIMIT
+  Team, Tile, MINIMAP_COLORS, SAVE_KEY, START_WOOD, HARVEST_TIME, QUEUE_LIMIT
 } from '../config';
 import {
   unitDef, buildingDef, abilityDef, upgradeDef, buildingIds,
@@ -34,9 +34,11 @@ import { PAL, UI_COLOR, css, teamRamp } from '../art/palette';
 const HUD_LAYOUT = Object.freeze({
   topBar: { x0: 0, y0: 0, x1: VIEW_W, y1: HUD_TOP },
   goldIcon: { x0: 4, y0: 8, x1: 36, y1: 40 },
-  goldText: { x0: 44, y0: 12, x1: 124, y1: 36 },
-  moonIcon: { x0: 124, y0: 8, x1: 156, y1: 40 },
-  moonText: { x0: 164, y0: 12, x1: 244, y1: 36 },
+  goldText: { x0: 44, y0: 12, x1: 118, y1: 36 },
+  woodIcon: { x0: 122, y0: 8, x1: 154, y1: 40 },
+  woodText: { x0: 162, y0: 12, x1: 236, y1: 36 },
+  moonIcon: { x0: 240, y0: 8, x1: 272, y1: 40 },
+  moonText: { x0: 280, y0: 12, x1: 356, y1: 36 },
   phaseIcon: { x0: 956, y0: 8, x1: 988, y1: 40 },
   phaseText: { x0: 992, y0: 12, x1: 1084, y1: 36 },
   phaseTrack: { x0: 1096, y0: 19, x1: 1216, y1: 29 },
@@ -87,6 +89,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   // HUD elements
   private goldText!: Phaser.GameObjects.Text;
+  private woodText!: Phaser.GameObjects.Text;
   private moonText!: Phaser.GameObjects.Text;
   private phaseIcon!: Phaser.GameObjects.Image;
   private phaseText!: Phaser.GameObjects.Text;
@@ -510,7 +513,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const workers = units.filter(u => u.isWorker);
     if (workers.length) {
       const t = this.world.map.tileAtPixel(wx, wy);
-      if (this.world.map.at(t.x, t.y) === Tile.Gold) {
+      const tile = this.world.map.at(t.x, t.y);
+      if (tile === Tile.Gold || tile === Tile.Tree) {
         this.world.commandHarvest(workers, t.x, t.y);
         sfx.click();
         return;
@@ -529,8 +533,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       this.showToast('Select a Worker first');
       return;
     }
-    if (this.world.gold[Team.Player] < buildingDef(typeId).cost.gold) {
-      this.showToast('Not enough gold');
+    const miss = this.world.missingResource(Team.Player, buildingDef(typeId).cost);
+    if (miss) {
+      this.showToast(miss);
       return;
     }
     this.cancelModes();
@@ -719,7 +724,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const w = this.world;
     const isDuel = w.setup.id === 'duel';
     const save: SaveGame = {
-      v: 2,
+      v: 3,
       mission: this.mission?.id,
       ...(isDuel ? { ai: { difficulty: this.aiConfig.difficulty, behaviour: this.aiConfig.behaviour } } : {}),
       ...(isDuel ? {} : { setup: w.setup }),
@@ -727,11 +732,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       time: w.time,
       day: w.dayNight.t,
       gold: w.activeTeams().map(t => w.gold[t]),
+      wood: w.activeTeams().map(t => w.wood[t]),
       moon: w.activeTeams().map(t => w.moon[t]),
       cam: [this.cam.scrollX, this.cam.scrollY],
       upgrades: w.activeTeams().map(t => [...w.upgrades[t]]),
       units: w.units.filter(u => u.alive).map(u => ({
-        id: u.typeId, m: u.team, x: u.x, y: u.y, hp: u.hp, xp: u.xp
+        id: u.typeId, m: u.team, x: u.x, y: u.y, hp: u.hp, xp: u.xp,
+        ck: u.carryKind
       })),
       buildings: w.buildings.filter(b => b.alive).map(b => ({
         id: b.typeId, m: b.team, tx: b.tx, ty: b.ty, hp: b.hp,
@@ -752,6 +759,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const teams = w.activeTeams();
     teams.forEach((t, i) => {
       w.gold[t] = s.gold[i];
+      w.wood[t] = s.wood[i];
       w.moon[t] = s.moon[i];
       w.upgrades[t] = new Set(s.upgrades[i]);
     });
@@ -759,6 +767,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       const u = w.createUnit(us.id, us.m as Team, us.x, us.y);
       u.hp = us.hp;
       u.xp = us.xp;
+      u.carryKind = us.ck ?? 'gold';
     }
     for (const bs of s.buildings) {
       const b = new Building(w, bs.id, bs.m as Team, bs.tx, bs.ty, !bs.uc);
@@ -993,8 +1002,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       fontFamily: BODY_FONT, fontSize: '16px', color: UI_COLOR.gold
     }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
 
-    this.add.image(140, 24, 'icon_moon').setScrollFactor(0).setDepth(20002);
-    this.moonText = this.add.text(164, 24, '0', {
+    this.add.image(138, 24, 'icon_wood').setScrollFactor(0).setDepth(20002);
+    this.woodText = this.add.text(162, 24, '0', {
+      fontFamily: BODY_FONT, fontSize: '16px', color: UI_COLOR.wood
+    }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
+
+    this.add.image(256, 24, 'icon_moon').setScrollFactor(0).setDepth(20002);
+    this.moonText = this.add.text(280, 24, '0', {
       fontFamily: BODY_FONT, fontSize: '16px', color: UI_COLOR.moon
     }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
 
@@ -1014,10 +1028,12 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       fontFamily: DISPLAY_FONT, fontSize: '16px', color: UI_COLOR.text
     }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
     helpBtn.on('pointerdown', () => this.toggleHelp());
-    this.chipTooltip({ x0: 4, y0: 8, x1: 124, y1: 40 },
-      { title: 'Gold', body: 'Mined by Workers and hauled to a completed Keep; pays for buildings, units and research.' });
-    this.chipTooltip({ x0: 124, y0: 8, x1: 244, y1: 40 },
-      { title: 'Moonstone', body: 'Distilled by completed Keeps only at night; pays for NightShades, Coven moon units and night techs.' });
+    this.chipTooltip({ x0: 4, y0: 8, x1: 118, y1: 40 },
+      { title: 'Gold', body: 'Mined by Workers from gold shafts and hauled to a Keep; pays for buildings, units and research.' });
+    this.chipTooltip({ x0: 122, y0: 8, x1: 236, y1: 40 },
+      { title: 'Wood', body: 'Chopped by Workers from forests and hauled to a Keep; heavy for Ash halls, archers and siege.' });
+    this.chipTooltip({ x0: 240, y0: 8, x1: 356, y1: 40 },
+      { title: 'Moonstone', body: 'Distilled by Keeps at night (2x faster for Coven) and Distilleries; fuels NightShades and night techs.' });
     this.chipTooltip({ x0: 956, y0: 8, x1: 1084, y1: 40 },
       { title: 'Day and night', body: 'At night vision shrinks 45% except NightShades, and the Coven raids after dusk.' });
     helpBtn.on('pointerover', () => this.tooltip?.show({
@@ -1122,6 +1138,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private updateHUD(dt: number): void {
     this.goldText.setText(`${Math.floor(this.world.gold[Team.Player])}`);
+    this.woodText.setText(`${Math.floor(this.world.wood[Team.Player])}`);
     this.moonText.setText(`${Math.floor(this.world.moon[Team.Player])}`);
 
     const dn = this.world.dayNight;
@@ -1331,6 +1348,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     // affordability, requirements and hero ownership: the card must rebuild
     // the moment any of these change, not only when the selection does
     parts.push(String(Math.floor(this.world.gold[Team.Player])),
+      String(Math.floor(this.world.wood[Team.Player])),
       String(Math.floor(this.world.moon[Team.Player])),
       this.world.buildingsOf(Team.Player)
         .map(b => `${b.typeId}${b.underConstruction ? '*' : ''}`).sort().join(','),
@@ -1350,6 +1368,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
     const cells: Cell[] = [];
     const gold = this.world.gold[Team.Player];
+    const wood = this.world.wood[Team.Player];
     const moon = this.world.moon[Team.Player];
 
     if (building) {
@@ -1357,10 +1376,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         const def = unitDef(t);
         const nightLocked = def.nightOnly && !this.world.dayNight.isNight;
         const missing = def.requires?.find(r => !this.world.requirementMet(building.team, r));
-        const affordable = gold >= def.cost.gold && moon >= def.cost.moon;
+        const affordable = this.world.canAfford(Team.Player, def.cost);
         const cost = nightLocked ? 'Night only' : missing
-          ? `Needs ${cellName(missing)}` : `${def.cost.gold}g` +
-          (def.cost.moon ? `+${def.cost.moon}m` : '');
+          ? `Needs ${cellName(missing)}` : costLine(def.cost);
         const heroOwned = def.tags.includes('hero') &&
           this.world.countTag(Team.Player, 'hero') > 0;
         const card = unitCard(def);
@@ -1378,6 +1396,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
               : building.underConstruction ? 'Still rising'
               : heroOwned ? 'Hero already recruited'
               : moon < def.cost.moon ? 'Not enough moonstone'
+              : wood < def.cost.wood ? 'Not enough wood'
               : gold < def.cost.gold ? 'Not enough gold' : undefined
           }
         });
@@ -1386,13 +1405,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         if (this.world.hasUpgrade(building.team, r)) continue;
         const def = upgradeDef(r);
         const missing = def.requires.find(q => !this.world.requirementMet(building.team, q));
-        const affordable = gold >= def.cost.gold && moon >= def.cost.moon;
+        const affordable = this.world.canAfford(Team.Player, def.cost);
         const ucard = upgradeCard(def);
         cells.push({
           icon: `icon_${r}`, label: cellLabel(def),
           cost: missing ? `Needs ${cellName(missing)}`
             : building.research ? 'Researching'
-            : `${def.cost.gold}g` + (def.cost.moon ? `+${def.cost.moon}m` : ''),
+            : costLine(def.cost),
           dim: !!missing || !affordable || !!building.research || building.underConstruction,
           run: () => this.tryResearch(building, r),
           spec: {
@@ -1403,17 +1422,18 @@ export class GameScene extends Phaser.Scene implements WorldHost {
               : building.research ? 'Researching'
               : building.underConstruction ? 'Still rising'
               : moon < def.cost.moon ? 'Not enough moonstone'
+              : wood < def.cost.wood ? 'Not enough wood'
               : gold < def.cost.gold ? 'Not enough gold' : undefined
           }
         });
       }
       const tier = building.def.upgradesTo;
       if (tier) {
-        const affordable = gold >= tier.cost.gold && moon >= tier.cost.moon;
+        const affordable = this.world.canAfford(Team.Player, tier.cost);
         const tcard = buildingCard(buildingDef(tier.to));
         cells.push({
           icon: `cmd_${tier.to}`, label: 'Upgrade',
-          cost: `${tier.cost.gold}g` + (tier.cost.moon ? `+${tier.cost.moon}m` : ''),
+          cost: costLine(tier.cost),
           dim: !affordable || !!building.research || building.underConstruction,
           run: () => this.tryResearch(building, '__tier'),
           spec: {
@@ -1422,7 +1442,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
             footer: `${costLine(tier.cost)} · ${tier.time}s`,
             warning: building.research ? 'Researching'
               : building.underConstruction ? 'Still rising'
-              : !affordable ? 'Not enough gold' : undefined
+              : (this.world.missingResource(Team.Player, tier.cost) ?? undefined)
           }
         });
       }
@@ -1459,16 +1479,16 @@ export class GameScene extends Phaser.Scene implements WorldHost {
           if (bd.faction !== 'both' && bd.faction !== this.world.factionOf(0)) continue;
           if (!bd.raisedBy.includes('worker')) continue;
           if (this.world.rules.buildings && !this.world.rules.buildings.includes(bid)) continue;
-          const affordable = gold >= bd.cost.gold;
+          const affordable = this.world.canAfford(Team.Player, bd.cost);
           const bcard = buildingCard(bd);
           cells.push({
-            icon: `cmd_${bid}`, label: cellLabel(bd), cost: `${bd.cost.gold}g`,
+            icon: `cmd_${bid}`, label: cellLabel(bd), cost: costLine(bd.cost),
             dim: !affordable, run: () => this.startPlacement(bid),
             spec: {
               title: bcard.title, subtitle: bcard.subtitle, body: bcard.body,
               facts: bcard.facts.map(f => [f.label, f.value] as [string, string]),
               footer: bcard.footer,
-              warning: !affordable ? 'Not enough gold' : undefined
+              warning: this.world.missingResource(Team.Player, bd.cost) ?? undefined
             }
           });
         }
@@ -1665,13 +1685,25 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (data?.setup) return matchSetup(data.setup);
     if (data?.save?.setup) return data.save.setup;
     if (this.mission) {
+      const m = this.mission;
+      const slots: MatchSetup['slots'] = [
+        { team: 0, faction: m.rules.playerFaction ?? m.faction, controller: 'human' },
+        {
+          team: 1, faction: m.rules.ai.faction, controller: 'ai',
+          difficulty: m.rules.ai.difficulty, behaviour: m.rules.ai.behaviour
+        }
+      ];
+      for (const extra of m.rules.extraFactions ?? []) {
+        slots.push({
+          team: extra.team, faction: extra.faction, controller: 'ai',
+          difficulty: extra.difficulty, behaviour: extra.behaviour
+        });
+      }
       return {
-        id: 'duel', name: 'Duel 1v1',
-        slots: [
-          { team: 0, faction: this.mission.rules.playerFaction ?? this.mission.faction, controller: 'human' },
-          { team: 1, faction: this.mission.rules.ai.faction, controller: 'ai' }
-        ],
-        alliances: []
+        id: slots.length > 2 ? `mission-${m.id}` : 'duel',
+        name: m.title,
+        slots,
+        alliances: m.rules.alliances ?? []
       };
     }
     return matchSetup(DEFAULT_MATCH_SETUP);
@@ -1686,6 +1718,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (withSave) return;
     for (const t of w.activeTeams()) {
       w.gold[t] = def.map.startGold;
+      w.wood[t] = def.map.startWood ?? START_WOOD;
       w.moon[t] = def.map.startMoon;
     }
     for (const b of def.map.buildings) {

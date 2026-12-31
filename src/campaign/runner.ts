@@ -2,12 +2,12 @@
 // MissionRunner: subscribes to the typed world event bus and
 // evaluates MissionDef objectives/triggers. The engine never
 // knows a specific mission exists; everything here is generic
-// over the data, so new missions need zero engine changes.
+// over the data, so new missions and factions need zero edits.
 // ============================================================
 import type { World } from '../world/World';
 import type { Unit } from '../entities/Unit';
-import { TILE } from '../config';
-import type { MissionDef, ObjectiveDef, TriggerDef } from './types';
+import { TILE, MOON_CAP } from '../config';
+import type { ActionDef, MissionDef, ObjectiveDef, TriggerDef } from './types';
 
 /** Presentation callbacks the scene supplies (toasts, overlays, hints). */
 export interface MissionHost {
@@ -17,10 +17,6 @@ export interface MissionHost {
   onHint(text: string): void;
   onComplete(): void;
   onFail(reason: string): void;
-}
-
-interface TriggerState {
-  fired: boolean;
 }
 
 export class MissionRunner {
@@ -45,7 +41,10 @@ export class MissionRunner {
     const isPlayer = (u: Unit): boolean => u.team === 0;
     this.unsubs.push(
       w.on('select', p => { if (p.count > 0) this.bump('select', p.count); }),
-      w.on('deposit', p => { if (isPlayer(p.unit)) this.bump('harvest', p.amount); }),
+      w.on('deposit', p => {
+        if (!isPlayer(p.unit)) return;
+        this.bumpHarvest(p.amount, p.kind);
+      }),
       w.on('building-completed', p => {
         if (p.building.team !== 0) return;
         this.bump('build', 1, p.building.typeId);
@@ -56,9 +55,8 @@ export class MissionRunner {
       w.on('research-done', p => { if (p.team === 0) this.bump('research', 1, p.id); }),
       w.on('kill', p => { if (p.killer && p.killer.team === 0) this.bump('kill', 1); }),
       w.on('building-razed', p => {
-        // pass the id so objectives with a target filter (e.g. the Coven
-        // Keep) are not completed by any other raze
-        if (p.building.team === 1) this.bump('raze', 1, p.building.typeId);
+        // Coalition/alliance-aware: any hostile building counts
+        if (this.world.areEnemies(0, p.building.team)) this.bump('raze', 1, p.building.typeId);
       })
     );
     for (const o of this.def.objectives) if (o.kind === 'survive') this.progress.set(o.id, 0);
@@ -103,7 +101,7 @@ export class MissionRunner {
     this.checkComplete();
   }
 
-  /** GameScene hint for the panel: first active objective, or the done note. */
+  /** GameScene hint for the panel: first active objective, or null. */
   activeHint(): string | null {
     for (const o of this.def.objectives) {
       if (this.isActive(o) && this.def.hints[o.id]) return this.def.hints[o.id];
@@ -117,17 +115,23 @@ export class MissionRunner {
     return this.revealed.has(o.id) || !o.hidden;
   }
 
+  private bumpHarvest(amount: number, kind: 'gold' | 'wood'): void {
+    for (const o of this.def.objectives) {
+      if (o.kind !== 'harvest' || this.done.has(o.id)) continue;
+      if (!this.revealedOrVisible(o)) continue;
+      const wantKind = o.harvestKind ?? 'any';
+      if (wantKind !== 'any' && wantKind !== kind) continue;
+      this.set(o.id, (this.progress.get(o.id) ?? 0) + amount);
+    }
+  }
+
   private bump(kind: string, amount: number, target?: string): void {
     for (const o of this.def.objectives) {
       if (o.kind !== kind || this.done.has(o.id)) continue;
       if (!this.revealedOrVisible(o)) continue;
-      if (o.target !== undefined && target !== undefined && o.target !== target) continue;
-      const want = o.count ?? 1;
+      // Strict match: if the objective filters by target id, untargeted events never match
+      if (o.target !== undefined && o.target !== target) continue;
       this.set(o.id, (this.progress.get(o.id) ?? 0) + amount);
-      if ((this.progress.get(o.id) ?? 0) >= want) {
-        this.done.add(o.id);
-        this.host.onObjectiveDone(o.id);
-      }
     }
   }
 
@@ -156,7 +160,7 @@ export class MissionRunner {
     });
   }
 
-  private apply(a: import('./types').ActionDef): void {
+  private apply(a: ActionDef): void {
     switch (a.type) {
       case 'narrative': this.host.onNarrative(a.text); break;
       case 'hint': this.host.onHint(a.text); break;
@@ -169,10 +173,25 @@ export class MissionRunner {
         break;
       }
       case 'aiPassive': this.world.aiPassiveUntil = a.passive ? Number.POSITIVE_INFINITY : 0; break;
+      case 'grant': {
+        const team = a.team ?? 0;
+        if (a.gold) this.world.gold[team] += a.gold;
+        if (a.wood) this.world.wood[team] += a.wood;
+        if (a.moon) this.world.moon[team] = Math.min(MOON_CAP, this.world.moon[team] + a.moon);
+        break;
+      }
       case 'spawn': {
+        const base = this.anchor(a);
         for (let i = 0; i < a.count; i++) {
-          const p = this.anchor(a);
-          this.world.createUnit(a.unit, a.team, p.x + (i % 2) * TILE, p.y + Math.floor(i / 2) * TILE);
+          const rx = base.x + (i % 2) * TILE;
+          const ry = base.y + Math.floor(i / 2) * TILE;
+          const tx = Math.floor(rx / TILE);
+          const ty = Math.floor(ry / TILE);
+          // Snap onto nearest walkable tile so scripted waves never spawn inside water/trees
+          const spot = this.world.map.canWalk(tx, ty)
+            ? { x: tx, y: ty }
+            : (this.world.map.nearestWalkable(tx, ty, 6) ?? { x: tx, y: ty });
+          this.world.createUnit(a.unit, a.team, (spot.x + 0.5) * TILE, (spot.y + 0.5) * TILE);
         }
         break;
       }
@@ -181,7 +200,7 @@ export class MissionRunner {
     }
   }
 
-  private anchor(a: Extract<import('./types').ActionDef, { type: 'spawn' }>): { x: number; y: number } {
+  private anchor(a: Extract<ActionDef, { type: 'spawn' }>): { x: number; y: number } {
     if (a.near === 'point') return { x: (a.x ?? 32) * TILE, y: (a.y ?? 32) * TILE };
     const keep = a.near === 'playerKeep' ? this.world.playerKeep : this.world.enemyKeep;
     if (!keep) return { x: 32 * TILE, y: 32 * TILE };

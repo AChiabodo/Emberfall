@@ -24,6 +24,7 @@ export const MISSION_BREAK_THE_COVEN: MissionDef = {
   map: {
     seed: 9001,
     startGold: 800,
+    startWood: 360,
     startMoon: 100,
     buildings: [
       { id: 'keep', team: 0, x: 9, y: 52, completed: true },
@@ -68,7 +69,7 @@ export const MISSION_BREAK_THE_COVEN: MissionDef = {
     }
   ],
   hints: {
-    raze: 'Spirals shoot over walls; keep guards in front of the Warden.',
+    raze: 'Thorn spires shoot far; keep guards and catapults coordinated around the Warden.',
     cull: 'Veteran ranks persist between engagements — protect your veterans.'
   }
 };

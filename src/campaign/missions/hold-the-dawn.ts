@@ -24,6 +24,7 @@ export const MISSION_HOLD_THE_DAWN: MissionDef = {
   map: {
     seed: 4242,
     startGold: 500,
+    startWood: 220,
     startMoon: 0,
     buildings: [
       { id: 'keep', team: 0, x: 9, y: 52, completed: true },
