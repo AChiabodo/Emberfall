@@ -89,10 +89,10 @@ export class Building extends Entity {
       this.buildersHere = 0;
     }
 
-    // Moonstone distillation (the night economy), sped up by moon-income techs
+    // Moonstone distillation (the night economy), per-building rate + moon-income techs
     if (this.def.moonAtNight && !this.underConstruction && world.dayNight.isNight) {
       this.moonTimer += dt;
-      if (this.moonTimer >= world.moonInterval(this.team)) {
+      if (this.moonTimer >= world.moonInterval(this.team, this.def.moonInterval)) {
         this.moonTimer = 0;
         world.addMoon(this.team, 1);
       }

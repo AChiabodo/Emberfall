@@ -1,7 +1,7 @@
 import * as Phaser from 'phaser';
 import { Entity } from './Entity';
 import type { World } from '../world/World';
-import { TILE, Tile, Team, HARVEST_TIME, CARRY_AMOUNT } from '../config';
+import { TILE, Tile, Team, HARVEST_TIME, CARRY_AMOUNT, WOOD_HARVEST_TIME, CARRY_WOOD } from '../config';
 import { unitDef, rankOf, unitStats, sightPx, type UnitDef, type UnitStats, type TempBuff } from '../data';
 import { sfx } from '../utils/audio';
 import { findPath, pathToPixels } from '../world/Pathfinding';
@@ -32,6 +32,7 @@ export class Unit extends Entity {
   harvestPhase: HarvestPhase = 'idle';
   harvestTimer = 0;
   carry = 0;
+  carryKind: 'gold' | 'wood' = 'gold';
 
   // timers
   cooldownTimer = 0;
@@ -150,10 +151,12 @@ export class Unit extends Entity {
 
   orderHarvest(tx: number, ty: number): void {
     const world = this.world;
-    if (world.map.at(tx, ty) !== Tile.Gold) {
+    const tile = world.map.at(tx, ty);
+    if (tile !== Tile.Gold && tile !== Tile.Tree) {
       this.orderMove((tx + 0.5) * TILE, (ty + 0.5) * TILE);
       return;
     }
+    this.carryKind = tile === Tile.Tree ? 'wood' : 'gold';
     this.mineTile = { x: tx, y: ty };
     this.state = 'harvest';
     this.harvestPhase = 'toMine';
@@ -343,7 +346,9 @@ export class Unit extends Entity {
         // distance-first arrival: in a crowd the separation push exceeds the
         // move step, so the last waypoint may never be consumed — do not gate
         // on path exhaustion
-        if (Phaser.Math.Distance.Between(this.x, this.y, mx, my) <= TILE) {
+        // Trees are impassable so workers stand right beside them (<= 1.45 tiles)
+        const reach = this.carryKind === 'wood' ? TILE * 1.45 : TILE;
+        if (Phaser.Math.Distance.Between(this.x, this.y, mx, my) <= reach) {
           this.path.length = 0;
           this.harvestPhase = 'mining';
           this.harvestTimer = 0;
@@ -363,8 +368,9 @@ export class Unit extends Entity {
 
       case 'mining': {
         this.harvestTimer += dt;
-        if (this.harvestTimer >= HARVEST_TIME) {
-          this.carry = CARRY_AMOUNT;
+        const need = this.carryKind === 'wood' ? WOOD_HARVEST_TIME : HARVEST_TIME;
+        if (this.harvestTimer >= need) {
+          this.carry = this.carryKind === 'wood' ? CARRY_WOOD : CARRY_AMOUNT;
           this.harvestPhase = 'toDrop';
           const drop = world.nearestDropoff(this);
           if (drop) {

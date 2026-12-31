@@ -7,6 +7,7 @@
 
 export interface Cost {
   gold: number;
+  wood: number;
   moon: number;
 }
 
@@ -55,8 +56,9 @@ export interface BuildingDef {
   sight: number;
   trains: string[];
   researches: string[];
-  dropoff: boolean;         // workers deposit gold here
+  dropoff: boolean;         // workers deposit gold & wood here
   moonAtNight: boolean;     // distills moonstone while night lasts
+  moonInterval?: number;    // per-building drip interval override (seconds)
   isKeep?: boolean;         // the win-condition keep + team keep reference
   raisedBy: string[];       // unit ids that may raise this building
   attack?: { damage: number; range: number; cooldown: number };

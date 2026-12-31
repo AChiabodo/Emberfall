@@ -50,10 +50,13 @@ export function cellName(id: string): string {
   return id;
 }
 
-/** `130g`, `90g+25m`, `free` */
+/** `130g`, `90g+40w+15m`, `free` */
 export function costLine(cost: Cost): string {
-  if (cost.gold === 0 && cost.moon === 0) return 'free';
-  return `${cost.gold}g${cost.moon ? `+${cost.moon}m` : ''}`;
+  const parts: string[] = [];
+  if (cost.gold > 0) parts.push(`${cost.gold}g`);
+  if (cost.wood > 0) parts.push(`${cost.wood}w`);
+  if (cost.moon > 0) parts.push(`${cost.moon}m`);
+  return parts.length ? parts.join('+') : 'free';
 }
 
 const tiles = (px: number): string => `${(px / TILE).toFixed(1)} tiles`;
@@ -92,6 +95,12 @@ export function buildingFacts(def: BuildingDef): Fact[] {
     facts.push({
       label: 'Aura',
       value: `${tiles(def.aura.radius)} / ${def.aura.heal}/s${def.aura.nightOnly ? ' / night only' : ''}`
+    });
+  }
+  if (def.moonAtNight) {
+    facts.push({
+      label: 'Moonstone',
+      value: def.moonInterval ? `1m / ${def.moonInterval}s at night` : 'Distills at night'
     });
   }
   if (def.refine) {

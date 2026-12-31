@@ -8,13 +8,13 @@ import { Projectile } from '../entities/Projectile';
 import { Entity } from '../entities/Entity';
 import {
   TILE, WORLD_W, WORLD_H, SPAWNS, MAX_TEAMS, Team, Tile,
-  START_GOLD, MOON_CAP, MOON_INTERVAL, QUEUE_LIMIT
+  START_GOLD, START_WOOD, MOON_CAP, MOON_INTERVAL, QUEUE_LIMIT
 } from '../config';
 import {
   buildingDef, unitDef, upgradeDef, abilityDef, factionDef,
   UNITS, BUILDINGS, UPGRADES,
   KILL_XP, RAZE_XP, moonInterval as intervalFor, moonIncomeOf,
-  matchSetup, type UpgradeDef, type MatchSetup, type AbilityDef
+  matchSetup, type UpgradeDef, type MatchSetup, type AbilityDef, type Cost
 } from '../data';
 import { applyAbility, hasAbilityEffect, type AbilityTarget } from '../systems/abilities';
 import { sfx } from '../utils/audio';
@@ -35,7 +35,7 @@ export interface WorldEventMap {
   'building-placed': { building: Building };
   'building-completed': { building: Building };
   'building-razed': { building: Building; by: Entity | null };
-  'deposit': { unit: Unit; amount: number };
+  'deposit': { unit: Unit; amount: number; kind: 'gold' | 'wood' };
   'research-done': { team: Team; id: string };
   'night': undefined;
   'dawn': undefined;
@@ -62,6 +62,7 @@ export class World {
   projectiles: Projectile[] = [];
   readonly setup: MatchSetup;
   gold: number[] = [];
+  wood: number[] = [];
   moon: number[] = [];
   upgrades: Set<string>[] = [];
   winner: Team | null = null;
@@ -101,10 +102,14 @@ export class World {
       this.alliedPairs.add(b * MAX_TEAMS + a);
     }
     this.gold = new Array(MAX_TEAMS).fill(0);
+    this.wood = new Array(MAX_TEAMS).fill(0);
     this.moon = new Array(MAX_TEAMS).fill(0);
     this.upgrades = Array.from({ length: MAX_TEAMS }, () => new Set<string>());
     this.keeps = new Array(MAX_TEAMS).fill(null);
-    for (const slot of setup.slots) this.gold[slot.team] = START_GOLD;
+    for (const slot of setup.slots) {
+      this.gold[slot.team] = START_GOLD;
+      this.wood[slot.team] = START_WOOD;
+    }
     this.map = new TileMap();
     this.fog = new Fog();
     this.dayNight = new DayNight();
@@ -175,8 +180,8 @@ export class World {
 
   hasUpgrade(team: Team, id: string): boolean { return this.upgrades[team].has(id); }
 
-  moonInterval(team: Team): number {
-    return intervalFor(MOON_INTERVAL, moonIncomeOf(this.upgradesFor(team)));
+  moonInterval(team: Team, base: number = MOON_INTERVAL): number {
+    return intervalFor(base, moonIncomeOf(this.upgradesFor(team)));
   }
 
   // ----------------------------------------------------------
@@ -362,6 +367,29 @@ export class World {
     return best;
   }
 
+  /** Nearest walkable-adjacent forest tile so workers can chop wood reliably. */
+  nearestTree(u: Unit): { x: number; y: number } | null {
+    const map = this.map;
+    let best: { x: number; y: number } | null = null;
+    let bd = Infinity;
+    const tx0 = Math.max(0, u.tileX - 24);
+    const tx1 = Math.min(map.w - 1, u.tileX + 24);
+    const ty0 = Math.max(0, u.tileY - 24);
+    const ty1 = Math.min(map.h - 1, u.tileY + 24);
+    for (let y = ty0; y <= ty1; y++) {
+      for (let x = tx0; x <= tx1; x++) {
+        if (map.at(x, y) !== Tile.Tree) continue;
+        // Skip interior forest tiles that no worker can stand beside
+        const open = map.canWalk(x - 1, y) || map.canWalk(x + 1, y) ||
+          map.canWalk(x, y - 1) || map.canWalk(x, y + 1);
+        if (!open) continue;
+        const d = Phaser.Math.Distance.Between(u.x, u.y, (x + 0.5) * TILE, (y + 0.5) * TILE);
+        if (d < bd) { bd = d; best = { x, y }; }
+      }
+    }
+    return best;
+  }
+
   /** Nearest enemy of `u` within vision. Player units only see fog-visible enemies. */
   acquireTarget(u: Unit, mult = 1): Entity | null {
     const range = u.sightPx() * mult;
@@ -515,11 +543,34 @@ export class World {
   // ----------------------------------------------------------
   // Economy & production
   // ----------------------------------------------------------
+  canAfford(team: Team, cost: Cost): boolean {
+    return this.gold[team] >= cost.gold &&
+      this.wood[team] >= cost.wood &&
+      this.moon[team] >= cost.moon;
+  }
+
+  missingResource(team: Team, cost: Cost): string | null {
+    if (this.gold[team] < cost.gold) return 'Not enough gold';
+    if (this.wood[team] < cost.wood) return 'Not enough wood';
+    if (this.moon[team] < cost.moon) return 'Not enough moonstone';
+    return null;
+  }
+
+  private spend(team: Team, cost: Cost): void {
+    this.gold[team] -= cost.gold;
+    this.wood[team] -= cost.wood;
+    this.moon[team] -= cost.moon;
+  }
+
   deposit(u: Unit): void {
     const amount = Math.round(u.carry * this.incomeMulOf(u.team));
-    this.gold[u.team] += amount;
+    if (u.carryKind === 'wood') {
+      this.wood[u.team] += amount;
+    } else {
+      this.gold[u.team] += amount;
+    }
     sfx.coin();
-    this.emit('deposit', { unit: u, amount });
+    this.emit('deposit', { unit: u, amount, kind: u.carryKind });
   }
 
   addMoon(team: Team, n: number): void {
@@ -553,10 +604,9 @@ export class World {
         if (!this.requirementMet(b.team, req)) return `Requires ${this.requirementName(req)}`;
       }
     }
-    if (this.gold[b.team] < def.cost.gold) return 'Not enough gold';
-    if (this.moon[b.team] < def.cost.moon) return 'Not enough moonstone';
-    this.gold[b.team] -= def.cost.gold;
-    this.moon[b.team] -= def.cost.moon;
+    const miss = this.missingResource(b.team, def.cost);
+    if (miss) return miss;
+    this.spend(b.team, def.cost);
     b.queue.push(typeId);
     return null;
   }
@@ -598,8 +648,9 @@ export class World {
     if (def.faction !== 'both' && def.faction !== this.factionOf(team)) return 'Not of this house';
     if (this.rules.buildings && !this.rules.buildings.includes(typeId)) return 'Banned by mission rules';
     if (!this.canPlace(typeId, tx, ty)) return 'Invalid location';
-    if (this.gold[team] < def.cost.gold) return 'Not enough gold';
-    this.gold[team] -= def.cost.gold;
+    const miss = this.missingResource(team, def.cost);
+    if (miss) return miss;
+    this.spend(team, def.cost);
     const b = new Building(this, typeId, team, tx, ty, false);
     this.emit('building-placed', { building: b });
     sfx.build();
@@ -651,9 +702,9 @@ export class World {
     if (id === '__tier') {
       const up = b.def.upgradesTo;
       if (!up) return 'Cannot upgrade';
-      if (this.gold[b.team] < up.cost.gold || this.moon[b.team] < up.cost.moon) return 'Not enough resources';
-      this.gold[b.team] -= up.cost.gold;
-      this.moon[b.team] -= up.cost.moon;
+      const miss = this.missingResource(b.team, up.cost);
+      if (miss) return miss;
+      this.spend(b.team, up.cost);
       b.research = { id: '__tier', time: up.time, progress: 0 };
       return null;
     }
@@ -664,9 +715,9 @@ export class World {
     for (const req of def.requires) {
       if (!this.requirementMet(b.team, req)) return `Requires ${this.requirementName(req)}`;
     }
-    if (this.gold[b.team] < def.cost.gold || this.moon[b.team] < def.cost.moon) return 'Not enough resources';
-    this.gold[b.team] -= def.cost.gold;
-    this.moon[b.team] -= def.cost.moon;
+    const miss = this.missingResource(b.team, def.cost);
+    if (miss) return miss;
+    this.spend(b.team, def.cost);
     b.research = { id, time: def.researchTime, progress: 0 };
     return null;
   }

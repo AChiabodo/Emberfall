@@ -28,16 +28,34 @@ export class EconomyLayer implements AILayer {
 
     const sites = ctx.sites();
 
-    // --- idle, unloaded workers -> nearest gold mine, never off a rising site ---
-    for (const wk of ctx.workers()) {
+    // --- idle, unloaded workers -> balance between gold mines and forests (wood) ---
+    const workers = ctx.workers();
+    let woodHarvesters = workers.filter(wk => wk.carryKind === 'wood' &&
+      (wk.state === 'harvest' || wk.harvestPhase !== 'idle')).length;
+    const goldHarvesters = workers.filter(wk => wk.carryKind === 'gold' &&
+      (wk.state === 'harvest' || wk.harvestPhase !== 'idle')).length;
+    // Ash relies heavily on wood (~40%); Coven stays leaner (~30%) unless wood is low
+    const wantWoodFrac = ctx.world.wood[ctx.team] < 120 ? 0.55
+      : ctx.faction === 'ash' ? 0.4 : 0.3;
+
+    for (const wk of workers) {
       if (wk.state !== 'idle' || wk.carry !== 0 || wk.harvestPhase !== 'idle') continue;
       if (sites.some(s => Math.hypot(wk.x - s.x, wk.y - s.y) < AI_TUNING.workerSiteRadius)) continue;
+      const total = woodHarvesters + goldHarvesters;
+      const pickWood = total > 0 ? (woodHarvesters / total < wantWoodFrac) : false;
+      if (pickWood) {
+        const tree = w.nearestTree(wk);
+        if (tree) {
+          w.commandHarvest([wk], tree.x, tree.y);
+          woodHarvesters++;
+          continue;
+        }
+      }
       const mine = w.nearestGoldMine(wk);
       if (mine) w.commandHarvest([wk], mine.x, mine.y);
     }
 
     // --- re-dispatch builders onto stalled sites unless workers are already marching there ---
-    const workers = ctx.workers();
     for (const s of sites) {
       if (s.buildersHere > 0) continue;
       const enRoute = workers.some(wk =>

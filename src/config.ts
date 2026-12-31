@@ -24,10 +24,13 @@ export const NIGHT_SPEED_MULT = 1.15;   // Nightshade speed buff at night
 
 // --- Economy ---
 export const START_GOLD = 350;
+export const START_WOOD = 180;
 export const MOON_CAP = 300;
-export const MOON_INTERVAL = 1.6;  // seconds per moonstone drip per completed Keep at night
-export const HARVEST_TIME = 1.5;   // seconds per harvest cycle
-export const CARRY_AMOUNT = 12;    // gold per haul
+export const MOON_INTERVAL = 2.0;    // default seconds per moonstone drip per Keep at night
+export const HARVEST_TIME = 1.5;     // seconds per gold harvest cycle
+export const CARRY_AMOUNT = 12;      // gold per haul
+export const WOOD_HARVEST_TIME = 1.6; // seconds per wood chop cycle
+export const CARRY_WOOD = 10;        // wood per haul
 
 // --- Construction / production ---
 export const CONSTRUCT_TIME = 12;  // seconds for a building to finish
@@ -55,9 +58,9 @@ export const SPAWNS = [
 
 export const TEAM_COLORS = [0x2e6fd8, 0xd23b2f, 0x3fae5a, 0xe8b23c];
 
-// Saves store string ids + a version marker; v1 (numeric type ids) is
+// Saves store string ids + a version marker; older schemas are
 // discarded with a toast rather than half-applied.
-export const SAVE_KEY = 'emberfall-save-v2';
+export const SAVE_KEY = 'emberfall-save-v3';
 export const CAMPAIGN_KEY = 'emberfall-campaign-v1';
 /** persisted AI difficulty/behaviour choice (menu selectors) */
 export const AI_PREFS_KEY = 'emberfall-ai-prefs';

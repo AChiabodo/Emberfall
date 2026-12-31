@@ -49,7 +49,9 @@ export function createContext(world: World, team: Team, config: AIConfig): AICon
   };
 
   const canAfford = (cost: Cost, goldReserve = 0, moonReserve = 0): boolean =>
-    world.gold[team] >= cost.gold + goldReserve && world.moon[team] >= cost.moon + moonReserve;
+    world.gold[team] >= cost.gold + goldReserve &&
+    world.wood[team] >= cost.wood &&
+    world.moon[team] >= cost.moon + moonReserve;
 
   const armyCap = (): number =>
     Math.min(difficulty.armyCapMax,

@@ -1,13 +1,13 @@
 // ============================================================
-// Save schema (v2): seed + entity deltas stored as string ids.
-// v1 saves used numeric type ordinals; anything malformed or of
-// another version is discarded with a toast, never half-applied.
+// Save schema (v3): seed + entity deltas stored as string ids,
+// including per-team wood and worker carry kind. Anything older
+// or malformed is discarded with a toast, never half-applied.
 // ============================================================
 import { SAVE_KEY } from './config';
 import { unitDef, buildingDef, upgradeDef, asDifficulty, asBehaviour, validateSetup, type AIDifficulty, type AIBehaviour, type MatchSetup } from './data';
 
 export interface SaveGame {
-  v: 2;
+  v: 3;
   /** mission id when saved inside a campaign mission */
   mission?: string;
   /** active AI difficulty/behaviour (duel skirmish); absent = legacy, use prefs */
@@ -17,12 +17,16 @@ export interface SaveGame {
   day: number;
   /** per active team (duel = [team0, team1]); roster setup drives the count */
   gold: number[];
+  wood: number[];
   moon: number[];
   cam: [number, number];
   upgrades: string[][];
   /** full roster for >2-team matches; absent = legacy duel */
   setup?: MatchSetup;
-  units: Array<{ id: string; m: number; x: number; y: number; hp: number; xp: number }>;
+  units: Array<{
+    id: string; m: number; x: number; y: number; hp: number; xp: number;
+    ck?: 'gold' | 'wood';
+  }>;
   buildings: Array<{
     id: string; m: number; tx: number; ty: number; hp: number;
     uc: boolean; cp: number; q: string[]; tp: number;
@@ -36,11 +40,12 @@ export interface SaveGame {
 export function validateSave(raw: unknown): SaveGame | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const s = raw as SaveGame;
-  if (s.v !== 2 || !Array.isArray(s.units) || !Array.isArray(s.buildings) ||
+  if (s.v !== 3 || !Array.isArray(s.units) || !Array.isArray(s.buildings) ||
     !Array.isArray(s.upgrades) || typeof s.seed !== 'number') return null;
   if (s.setup !== undefined && validateSetup(s.setup) === null) return null;
   const teamsCount = s.setup ? s.setup.slots.length : 2;
   if (!Array.isArray(s.gold) || s.gold.length !== teamsCount) return null;
+  if (!Array.isArray(s.wood) || s.wood.length !== teamsCount) return null;
   if (!Array.isArray(s.moon) || s.moon.length !== teamsCount) return null;
   if (s.upgrades.length !== teamsCount) return null;
   if (s.mission !== undefined && typeof s.mission !== 'string') return null;
@@ -51,7 +56,10 @@ export function validateSave(raw: unknown): SaveGame | null {
     if (asBehaviour(s.ai.behaviour) !== s.ai.behaviour) return null;
   }
   try {
-    for (const u of s.units) unitDef(u.id);
+    for (const u of s.units) {
+      unitDef(u.id);
+      if (u.ck !== undefined && u.ck !== 'gold' && u.ck !== 'wood') return null;
+    }
     for (const b of s.buildings) {
       buildingDef(b.id);
       if (b.rt !== undefined && (typeof b.rt !== 'number' || !Number.isFinite(b.rt))) return null;
