@@ -298,12 +298,12 @@ export class World {
   private syncSprites(): void {
     for (const u of this.units) {
       if (!u.alive) continue;
-      u.sprite.setPosition(u.x, u.y);
+      u.sprite.setPosition(Math.round(u.x + u.animOx), Math.round(u.y + u.animOy));
       u.sprite.setDepth(u.y);
     }
     for (const b of this.buildings) {
       if (!b.alive) continue;
-      b.sprite.setPosition(b.x, b.y);
+      b.sprite.setPosition(Math.round(b.x), Math.round(b.y));
       b.sprite.setDepth(b.y);
     }
   }

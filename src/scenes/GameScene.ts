@@ -7,7 +7,7 @@ import { Building } from '../entities/Building';
 import {
   TILE, MAP_W, MAP_H, WORLD_W, WORLD_H, VIEW_W, VIEW_H,
   HUD_TOP, HUD_BOTTOM, MINIMAP_SIZE,
-  Team, Tile, MINIMAP_COLORS, SAVE_KEY, START_WOOD, HARVEST_TIME, QUEUE_LIMIT
+  Team, Tile, MINIMAP_COLORS, SAVE_KEY, START_WOOD, HARVEST_TIME, WOOD_HARVEST_TIME, QUEUE_LIMIT
 } from '../config';
 import {
   unitDef, buildingDef, abilityDef, upgradeDef, buildingIds,
@@ -1112,15 +1112,15 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       g.fillRect(x - w / 2 + 1, y + 1, Math.max(0, (w - 2) * pct), 3);
     };
 
-    const all: Entity[] = [...this.world.units, ...this.world.buildings];
-    for (const e of all) {
-      if (!e.alive) continue;
+    const selPulse = 0.65 + 0.3 * Math.sin(this.time.now * 0.006);
+    const drawEntity = (e: Entity): void => {
+      if (!e.alive) return;
       const isBuilding = e instanceof Building;
       // Never leak hostile HP bars, production pips, stalled flags or carry icons through fog
-      if (this.world.areEnemies(Team.Player, e.team) && !this.world.fog.isVisiblePixel(e.x, e.y)) continue;
+      if (this.world.areEnemies(Team.Player, e.team) && !this.world.fog.isVisiblePixel(e.x, e.y)) return;
 
       if (e.selected) {
-        g.lineStyle(2, PAL.gold.light, 0.9);
+        g.lineStyle(2, PAL.gold.light, selPulse);
         if (isBuilding) {
           const b = e;
           g.strokeRect(b.tx * TILE + 2, b.ty * TILE + 2, b.def.size * TILE - 4, b.def.size * TILE - 4);
@@ -1154,6 +1154,14 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
       if (isBuilding) {
         const b = e;
+        // Subtle glowing damage embers/cracks when heavily battered (<40% HP)
+        if (!b.underConstruction && b.hp / b.maxHp < 0.4) {
+          const half = (b.def.size * TILE) * 0.28;
+          g.fillStyle(PAL.ember.hi, 0.75 + 0.25 * Math.sin(this.time.now * 0.012 + b.id));
+          g.fillRect(b.x - half, b.y - 4, 4, 4);
+          g.fillStyle(PAL.ember.base, 0.85);
+          g.fillRect(b.x + half - 4, b.y - half * 0.6, 5, 3);
+        }
         if (b.underConstruction) {
           const by = e.y - (b.def.size * TILE) / 2 - 16;
           drawBar(e.x, by, 44, b.constructProgress,
@@ -1208,16 +1216,20 @@ export class GameScene extends Phaser.Scene implements WorldHost {
             g.fillRect(cx, py, 3, 3);
           }
         }
-        if (u.carry > 0) {
-          g.fillStyle(PAL.gold.base, 1);
-          g.fillCircle(e.x + e.radius, e.y - e.radius, 3);
+        if (u.buff && u.buff.until > this.world.time) {
+          g.lineStyle(2, PAL.moon.hi, 0.55 + 0.35 * Math.sin(this.time.now * 0.009));
+          g.strokeEllipse(e.x, e.y + e.radius * 0.65, e.radius * 2.5, e.radius * 1.3);
         }
         if (u.state === 'harvest' && u.harvestPhase === 'mining') {
+          const need = u.carryKind === 'wood' ? WOOD_HARVEST_TIME : HARVEST_TIME;
           drawBar(e.x, e.y - e.radius - 9, 18,
-            Math.min(1, u.harvestTimer / HARVEST_TIME), PAL.gold.base);
+            Math.min(1, u.harvestTimer / need),
+            u.carryKind === 'wood' ? PAL.wood.light : PAL.gold.base);
         }
       }
-    }
+    };
+    for (const u of this.world.units) drawEntity(u);
+    for (const b of this.world.buildings) drawEntity(b);
   }
 
   /** clamped 0..1 fraction of the current queue head's train time */
@@ -1254,7 +1266,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   }
 
   private updateNight(): void {
-    this.nightOverlay.setAlpha(0.55 * this.world.dayNight.nightFactor);
+    this.nightOverlay.setAlpha(0.42 * this.world.dayNight.nightFactor);
   }
 
   // ==========================================================
@@ -1321,7 +1333,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
     // --- selection panel: portrait, rank pips, structured info column ---
     this.add.image(56, 636, 'ui_portrait').setScrollFactor(0).setDepth(20002);
-    this.selPortrait = this.add.image(56, 636, 'unit_0_0')
+    this.selPortrait = this.add.image(56, 636, 'icon_gold')
       .setScrollFactor(0).setDepth(20003).setVisible(false);
     for (let i = 0; i < 3; i++) {
       this.selPips.push(this.add.image(44 + i * 12, 684, 'icon_rank')
@@ -1467,9 +1479,14 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
     const e = sel[0];
     this.selPortrait.setVisible(true);
-    this.selPortrait.setTexture(e.sprite.texture.key);
-    const texSize = Math.max(e.sprite.width, e.sprite.height);
-    this.selPortrait.setScale(Math.min(1.4, 56 / texSize));
+    // Always display the base idle frame in the portrait (never a frozen walk frame)
+    const baseKey = e.kind === 'building'
+      ? `bld_${(e as Building).typeId}_${e.team}`
+      : `unit_${(e as Unit).typeId}_${e.team}`;
+    this.selPortrait.setTexture(baseKey);
+    const texSize = Math.max(this.selPortrait.width, this.selPortrait.height);
+    // Exact integer/half scale (1 for 32/64px, 0.5 for 96px keeps) prevents portrait mixels
+    this.selPortrait.setScale(texSize > 64 ? 0.5 : 1);
     if (e.kind === 'building') this.fillBuildingPanel(e as Building, sel.length);
     else this.fillUnitPanel(e as Unit, sel.length);
   }
@@ -1892,7 +1909,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     for (const b of this.world.buildings) {
       if (!b.alive || !fog.isExplored(b.tileX, b.tileY)) continue;
       ctx.fillStyle = css(teamRamp(b.team).light);
-      ctx.fillRect(b.tileX * s - 1, b.tileY * s - 1, s + 2, s + 2);
+      const bx = (b.tileX + b.def.size / 2) * s;
+      const by = (b.tileY + b.def.size / 2) * s;
+      const bw = Math.max(3, b.def.size * s);
+      ctx.fillRect(bx - bw / 2, by - bw / 2, bw, bw);
     }
     for (const u of this.world.units) {
       if (!u.alive) continue;

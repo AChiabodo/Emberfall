@@ -44,6 +44,8 @@ export class Unit extends Entity {
   private animTimer = 0;
   private atkAnimTimer = 0;
   private lastTexKey = '';
+  animOx = 0;
+  animOy = 0;
   private movedThisTick = false;
 
   constructor(world: World, typeId: string, team: Team, x: number, y: number) {
@@ -201,6 +203,7 @@ export class Unit extends Entity {
     const world = this.world;
     this.movedThisTick = false;
     this.animTimer += dt;
+    this.tickFlash(dt);
     this.cooldownTimer -= dt;
     this.acquireTimer -= dt;
     this.repathTimer -= dt;
@@ -347,36 +350,34 @@ export class Unit extends Entity {
     this.updateAnim();
   }
 
-  /** Drive idle/walk1/walk2/atk sprite frames cleanly; gait cadence scales with unit speed. */
+  /** Drive idle/walk1/walk2/atk frames with crisp integer offsets (no fractional rotation/scale shimmer). */
   private updateAnim(): void {
     const base = `unit_${this.typeId}_${this.team}`;
     let key = base;
-    let rot = 0;
+    let ox = 0;
+    let oy = 0;
     if (this.atkAnimTimer > 0) {
       key = `${base}_atk`;
-      rot = this.sprite.flipX ? -0.06 : 0.06;
+      ox = this.sprite.flipX ? -2 : 2;
     } else if (this.state === 'harvest' && this.harvestPhase === 'mining') {
       const swing = Math.floor(this.animTimer * 4.5) % 2 === 0;
       key = swing ? `${base}_atk` : base;
-      rot = swing ? (this.sprite.flipX ? -0.07 : 0.07) : 0;
+      if (swing) ox = this.sprite.flipX ? -1 : 1;
     } else if (this.movedThisTick) {
       // Match stride frequency to actual speed so fast NightShades dart and Catapults lumber
       const freq = Math.max(4.5, Math.min(11, this.speedNow() / 9.5));
       const idx = Math.floor(this.animTimer * freq) % 2;
       key = idx === 0 ? `${base}_w1` : `${base}_w2`;
-      rot = (idx === 0 ? -0.035 : 0.035) * (this.sprite.flipX ? -1 : 1);
+      oy = idx === 0 ? -1 : 0;
     }
     if (key !== this.lastTexKey) {
       this.lastTexKey = key;
       this.sprite.setTexture(key);
     }
-    this.sprite.setRotation(rot);
-    if (!this.movedThisTick && this.atkAnimTimer <= 0 && this.harvestPhase !== 'mining') {
-      const bob = Math.sin(this.animTimer * 3.1 + this.id * 1.7) * 0.025;
-      this.sprite.setScale(1 - bob * 0.5, 1 + bob);
-    } else {
-      this.sprite.setScale(1, 1);
-    }
+    this.animOx = ox;
+    this.animOy = oy;
+    this.sprite.setRotation(0);
+    this.sprite.setScale(1, 1);
   }
 
   /**

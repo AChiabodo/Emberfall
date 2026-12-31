@@ -17,6 +17,7 @@ export abstract class Entity {
   selected = false;
   sprite!: Phaser.GameObjects.Image;
   radius = 12;
+  hitFlash = 0;
   abstract readonly kind: 'unit' | 'building';
 
   constructor(world: World, team: Team) {
@@ -30,13 +31,21 @@ export abstract class Entity {
   /** flat damage reduction; units override via the stat pipeline */
   armorNow(): number { return 0; }
 
+  tickFlash(dt: number): void {
+    if (this.hitFlash <= 0) return;
+    this.hitFlash -= dt;
+    if (this.hitFlash <= 0 && this.sprite && this.sprite.scene) {
+      this.hitFlash = 0;
+      this.sprite.clearTint();
+    }
+  }
+
   takeDamage(amount: number, by?: Entity | null): void {
     if (!this.alive) return;
     this.hp -= amount;
-    this.sprite.setTintFill(0xffffff);
-    this.world.scene.time.delayedCall(70, () => {
-      if (this.sprite && this.sprite.scene) this.sprite.clearTint();
-    });
+    // Multiplicative tint preserves silhouette detail and never allocates overlapping delayedCalls
+    this.hitFlash = 0.085;
+    if (this.sprite && this.sprite.scene) this.sprite.setTint(0xffb8a8);
     if (this.hp <= 0) {
       this.hp = 0;
       this.alive = false;

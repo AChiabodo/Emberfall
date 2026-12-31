@@ -57,6 +57,7 @@ export class Building extends Entity {
 
   update(dt: number): void {
     if (!this.alive) return;
+    this.tickFlash(dt);
     const world = this.world;
 
     // Construction — needs at least one team worker on site; each extra
@@ -80,6 +81,7 @@ export class Building extends Entity {
         this.underConstruction = false;
         this.sprite.setAlpha(1);
         this.sprite.setScale(1, 1);
+        this.sprite.setCrop();
         if (this.team === Team.Player) {
           world.host.showToast(`${this.def.name} completed`);
         }
@@ -90,9 +92,13 @@ export class Building extends Entity {
         }
         world.emit('building-completed', { building: this });
       } else {
-        // Visually rise from foundation to completion without erasing incoming damage
-        this.sprite.setAlpha(0.52 + 0.48 * this.constructProgress);
-        this.sprite.setScale(1, 0.76 + 0.24 * this.constructProgress);
+        // Reveal bricks from the foundation upward with zero fractional scaling shimmer
+        const vis = 0.28 + 0.72 * this.constructProgress;
+        const th = this.sprite.height;
+        const cropY = Math.floor(th * (1 - vis));
+        this.sprite.setCrop(0, cropY, this.sprite.width, Math.max(1, th - cropY));
+        this.sprite.setAlpha(0.75 + 0.25 * this.constructProgress);
+        this.sprite.setScale(1, 1);
       }
     } else {
       this.buildersHere = 0;

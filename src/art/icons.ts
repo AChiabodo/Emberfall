@@ -9,6 +9,7 @@ import * as Phaser from 'phaser';
 import { Px } from './pixel';
 import { PAL, teamRamp, teamTrim } from './palette';
 import { buildingIds, abilityIds, upgradeIds } from '../data';
+import { MAX_TEAMS } from '../config';
 
 function icon(scene: Phaser.Scene, key: string, draw: (px: Px) => void): void {
   const px = new Px(16, 16);
@@ -321,24 +322,24 @@ export function drawIcons(scene: Phaser.Scene): void {
 
 /** faction emblems: shield + sigil, 24x24 art baked x2 */
 export function drawEmblems(scene: Phaser.Scene): void {
-  for (let team = 0; team < 2; team++) {
+  for (let team = 0; team < MAX_TEAMS; team++) {
     const t = teamRamp(team);
     const px = new Px(24, 24);
     px.rect(4, 3, 16, 10, t.base);
-    px.tri(4, 13, 20, 13, 12, 22, t.base);
+    px.pxPoly([[4, 13], [20, 13], [12, 22]], t.base);
     px.rect(4, 3, 16, 2, t.light);
     px.rect(4, 3, 2, 10, t.light);
     px.rect(6, 4, 12, 1, teamTrim(team));
-    if (team === 0) {
-      // ember flame sigil
-      px.tri(12, 5, 16, 11, 8, 11, PAL.gold.base);
-      px.ellipse(12, 11, 4, 4, PAL.gold.base);
-      px.ellipse(12, 12, 2, 2, PAL.gold.light);
+    if (team % 2 === 0) {
+      // flame / banner sigil
+      px.pxPoly([[12, 5], [16, 11], [8, 11]], PAL.gold.base);
+      px.pxEllipse(12, 11, 4, 4, PAL.gold.base);
+      px.pxEllipse(12, 12, 2, 2, PAL.gold.light);
       px.px(12, 12, PAL.gold.hi);
     } else {
       // crescent sigil
-      px.ellipse(12, 10, 5, 5, PAL.moon.base);
-      px.ellipse(14, 9, 4, 4, t.base);
+      px.pxEllipse(12, 10, 5, 5, PAL.moon.base);
+      px.pxEllipse(14, 9, 4, 4, t.base);
       px.px(10, 8, PAL.moon.hi);
     }
     px.outline();
@@ -348,9 +349,11 @@ export function drawEmblems(scene: Phaser.Scene): void {
 
 /** projectiles, sparks and the nova ring */
 export function drawFx(scene: Phaser.Scene): void {
-  const proj = new Px(4, 4);
-  proj.ellipse(2, 2, 2, 2, PAL.bone);
-  proj.px(2, 2, 0xffffff);
+  const proj = new Px(6, 4);
+  proj.rect(0, 1, 5, 2, PAL.bone);
+  proj.px(5, 1, 0xffffff);
+  proj.px(5, 2, 0xffffff);
+  proj.px(1, 1, 0xffffff);
   proj.bake(scene, 'proj', 2);
 
   const spark = new Px(6, 6);

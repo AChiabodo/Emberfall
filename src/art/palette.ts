@@ -98,9 +98,16 @@ export const UI_COLOR = {
 export const DISPLAY_FONT = 'Georgia, "Palatino Linotype", "Book Antiqua", serif';
 export const BODY_FONT = '"Segoe UI", "Trebuchet MS", Verdana, sans-serif';
 
-/** css() for canvas 2D: '#rrggbb' from a packed colour. */
+const CSS_CACHE = new Map<number, string>();
+
+/** css() for canvas 2D: cached '#rrggbb' from a packed colour (avoids ~1M allocs during terrain bake). */
 export function css(c: number): string {
-  return '#' + c.toString(16).padStart(6, '0');
+  let s = CSS_CACHE.get(c);
+  if (s === undefined) {
+    s = '#' + c.toString(16).padStart(6, '0');
+    CSS_CACHE.set(c, s);
+  }
+  return s;
 }
 
 export function teamRamp(team: number): Ramp {

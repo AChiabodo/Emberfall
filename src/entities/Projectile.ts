@@ -27,8 +27,12 @@ export class Projectile {
     this.source = source;
     this.tx = target.x;
     this.ty = target.y;
+    const isSiege = source !== null && 'def' in source &&
+      (source as { def?: { tags?: string[] } }).def?.tags?.includes('siege');
     this.sprite = world.scene.add.image(x, y, 'proj')
       .setTint(teamShot(team))
+      .setScale(isSiege ? 1.5 : 1)
+      .setRotation(Math.atan2(target.y - y, target.x - x))
       .setDepth(9000);
   }
 
@@ -58,7 +62,8 @@ export class Projectile {
     }
     this.x += (dx / d) * step;
     this.y += (dy / d) * step;
-    this.sprite.setPosition(this.x, this.y);
+    this.sprite.setPosition(Math.round(this.x), Math.round(this.y));
+    this.sprite.setRotation(Math.atan2(dy, dx));
   }
 
   destroy(_world: World): void {
