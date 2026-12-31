@@ -24,10 +24,10 @@ export const FACTIONS: Record<string, FactionDef> = {
         { id: 'templar', weight: 2 }, { id: 'catapult', weight: 1 },
         { id: 'priest', weight: 1 }, { id: 'embercaller', weight: 1 }
       ],
-      raidUnit: null, raidMoonReserve: 0,
-      heroUnit: 'warden', heroAfter: 130,
+      raidUnit: null, raidMoonReserve: 0, raidCount: 0,
+      heroUnit: 'warden', heroAfter: 130, heroReserve: 150,
       researchOrder: ['iron-edges', 'iron-mail', 'iron-edges-2', 'dawn-torches', 'warden-oath'],
-      aggression: 1, passiveUntil: 0
+      passiveUntil: 0
     }
   },
   coven: {
@@ -38,6 +38,7 @@ export const FACTIONS: Record<string, FactionDef> = {
       buildOrder: [
         { id: 'shadowhall', atTime: 25, reserve: 120, count: 1 },
         { id: 'moonshrine', atTime: 55, reserve: 120, count: 1 },
+        { id: 'distillery', atTime: 70, reserve: 80, count: 1 },
         { id: 'moonwell', atTime: 90, reserve: 60, count: 1 },
         { id: 'thornspire', atTime: 110, reserve: 200, count: 2 }
       ],
@@ -45,10 +46,10 @@ export const FACTIONS: Record<string, FactionDef> = {
         { id: 'nightshade', weight: 3 }, { id: 'moonsinger', weight: 2 },
         { id: 'dreadbrute', weight: 2 }, { id: 'moonmender', weight: 1 }
       ],
-      raidUnit: 'nightshade', raidMoonReserve: 0,
-      heroUnit: 'hexmother', heroAfter: 130,
+      raidUnit: 'nightshade', raidMoonReserve: 0, raidCount: 4,
+      heroUnit: 'hexmother', heroAfter: 130, heroReserve: 150,
       researchOrder: ['night-sprint', 'moon-ritual', 'moon-tithe', 'moon-ritual-2'],
-      aggression: 1.2, passiveUntil: 0
+      passiveUntil: 0
     }
   }
 };

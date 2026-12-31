@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import { Entity } from './Entity';
 import type { World } from '../world/World';
 import { Team } from '../config';
+import { teamShot } from '../art/palette';
 
 /** Homing projectile fired by archers and watchtowers. */
 export class Projectile {
@@ -27,7 +28,7 @@ export class Projectile {
     this.tx = target.x;
     this.ty = target.y;
     this.sprite = world.scene.add.image(x, y, 'proj')
-      .setTint(team === Team.Player ? 0x9fd4ff : 0xffb0a4)
+      .setTint(teamShot(team))
       .setDepth(9000);
   }
 
@@ -48,7 +49,7 @@ export class Projectile {
       if (this.target.alive) {
         this.target.takeDamage(Math.max(1, this.damage - this.target.armorNow()), this.source);
       }
-      world.host.spark(this.tx, this.ty, this.team === Team.Player ? 0x9fd4ff : 0xffb0a4);
+      world.host.spark(this.tx, this.ty, teamShot(this.team));
       this.destroy(world);
       return;
     }

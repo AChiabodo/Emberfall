@@ -62,6 +62,8 @@ export interface BuildingDef {
   attack?: { damage: number; range: number; cooldown: number };
   upgradesTo?: { to: string; cost: Cost; time: number };
   aura?: { radius: number; heal: number; tags: string[]; nightOnly?: boolean };
+  /** night-time gold→moonstone conversion (Moon Distillery); numbers are data */
+  refine?: { gold: number; moon: number; interval: number; nightOnly?: boolean };
   artSize: [number, number];
   requires?: string[];
 }
@@ -113,8 +115,12 @@ export interface AbilityDef {
   damage?: number;          // point-blast damage
   heal?: number;            // unit-mode heal amount
   duration?: number;        // seconds, self mode
+  /** self-mode stat buff numbers (e.g. Night Shroud); read by the effect and cards */
+  buff?: { speedMul: number; sightFlat: number };
   auto?: 'wounded-ally';    // support casters fire it on their own
-  effect: string;           // key into the ability effect registry
+  /** unit-mode: the picked target must be below max hp (heals); engine reads this, never the effect id */
+  requiresWounded?: boolean;
+  effect: string;           // key into the ability effect registry in systems/abilities
 }
 
 export interface AiProfile {
@@ -123,10 +129,13 @@ export interface AiProfile {
   unitMix: Array<{ id: string; weight: number }>;   // id or tag
   raidUnit: string | null;
   raidMoonReserve: number;
+  /** living + queued raiders the profile keeps in reserve at night */
+  raidCount: number;
   heroUnit: string | null;
   heroAfter: number;
+  /** gold held back so the hero never empties the war chest */
+  heroReserve: number;
   researchOrder: string[];
-  aggression: number;       // wave size multiplier
   passiveUntil: number;     // no army/waves before this sim time
 }
 

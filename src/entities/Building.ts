@@ -26,6 +26,7 @@ export class Building extends Entity {
   rally: { x: number; y: number } | null = null;
   attackCooldown = 0;
   moonTimer = 0;
+  refineTimer = 0;
 
   constructor(world: World, typeId: string, team: Team, tx: number, ty: number, completed: boolean) {
     super(world, team);
@@ -77,11 +78,8 @@ export class Building extends Entity {
         }
         if (this.def.isKeep) {
           // a rebuilt keep must become the team's keep reference again
-          if (this.team === Team.Player) {
-            if (!world.playerKeep || !world.playerKeep.alive) world.playerKeep = this;
-          } else if (!world.enemyKeep || !world.enemyKeep.alive) {
-            world.enemyKeep = this;
-          }
+          world.keeps[this.team] = this;
+          world.syncKeeps();
         }
         world.emit('building-completed', { building: this });
       } else {
@@ -100,14 +98,29 @@ export class Building extends Entity {
       }
     }
 
-    // Aura (e.g. moon well): slow mending of friendly tagged units nearby
+    // Moon Distillery: at night, transmute gold into moonstone (a second night
+    // economy). A full-timer batch re-tries each frame when unaffordable, so
+    // it resumes the moment the treasury allows; day-time progress is lost.
+    const refine = this.def.refine;
+    if (refine && !this.underConstruction && (!refine.nightOnly || world.dayNight.isNight)) {
+      this.refineTimer += dt;
+      if (this.refineTimer >= refine.interval) {
+        if (world.distillMoon(this.team, refine.gold, refine.moon)) this.refineTimer = 0;
+        else this.refineTimer = refine.interval;
+      }
+    } else {
+      this.refineTimer = 0;
+    }
+
+    // Aura (e.g. moon well): slow mending of friendly tagged units nearby;
+    // the scope rule and the hp write both live in World
     const aura = this.def.aura;
     if (aura && !this.underConstruction && (!aura.nightOnly || world.dayNight.isNight)) {
       for (const u of world.units) {
-        if (!u.alive || u.team !== this.team || u.hp >= u.maxHp) continue;
+        if (!u.alive || !world.canHeal(this.team, u.team) || u.hp >= u.maxHp) continue;
         if (!aura.tags.some(tag => u.def.tags.includes(tag))) continue;
         if (Phaser.Math.Distance.Between(u.x, u.y, this.x, this.y) <= aura.radius) {
-          u.hp = Math.min(u.maxHp, u.hp + aura.heal * dt);
+          world.healUnit(u, aura.heal * dt);
         }
       }
     }

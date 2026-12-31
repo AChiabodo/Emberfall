@@ -38,6 +38,12 @@ export const PAL = {
   /** Night Coven (enemy): ember red cloth + charcoal trim */
   team1: ramp(0xd06a52, 0xb04a36, 0x8a2f20, 0x5f2014, 0x36110b),
   team1Trim: 0x4a4038,
+  /** allied moss house (team 2): green cloth + pale trim */
+  team2: ramp(0xa8d8a0, 0x7cb872, 0x4f8a48, 0x356030, 0x1e3a1c),
+  team2Trim: 0xd8e0c0,
+  /** allied amber house (team 3): amber cloth + dusky violet trim */
+  team3: ramp(0xe8c88a, 0xc9a25a, 0x9a7434, 0x6b4e22, 0x402e12),
+  team3Trim: 0x5a4a68,
 
   // --- interface: carved walnut, leather, brass, parchment ---
   uiPanel: 0x2b2016,
@@ -87,9 +93,14 @@ export function css(c: number): string {
 }
 
 export function teamRamp(team: number): Ramp {
-  return team === 0 ? PAL.team0 : PAL.team1;
+  return [PAL.team0, PAL.team1, PAL.team2, PAL.team3][team % 4];
 }
 
 export function teamTrim(team: number): number {
-  return team === 0 ? PAL.team0Trim : PAL.team1Trim;
+  return [PAL.team0Trim, PAL.team1Trim, PAL.team2Trim, PAL.team3Trim][team % 4];
+}
+
+/** projectile / hit-spark tint per team; teams 0/1 keep the original tones */
+export function teamShot(team: number): number {
+  return [0x9fd4ff, 0xffb0a4, 0x9fe8a8, 0xf0c98a][team % 4];
 }

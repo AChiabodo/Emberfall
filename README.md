@@ -10,11 +10,32 @@ a **dynamic day/night cycle** and a second resource — **moonstone** — that o
 - **Moonstone economy**: completed Keeps distill moonstone while night lasts. It funds the
   **NightShade** — a fast, hard-hitting unit that can *only be recruited at night* and sees (and
   buffs) in the dark. Gold funds everything else, so night forces a gamble: expand your night
-  economy or turtle and guard your miners.
-- **The AI plays the same rules** — it queues Nightshades after dusk and sends night raids.
+  economy or turtle and guard your miners. The Night Coven can also raise a **Moon Distillery**
+  (200 gold): at night it transmutes 40 gold into 10 moonstone every 18 s (20 moonstone for 80
+  gold per full night) — a gold-priced second night economy that stalls when the chest is empty.
+- **The AI plays the same rules** — it runs a real economy, build order, research, production,
+  defence and night raids (see *AI commanders* below).
 - **Hero + ability**: each side can field one Warden with *Twilight Nova* — a targeted AoE burst.
   Every ability declares its **cast range** and effect **radius** as data in `src/data/abilities.ts`;
   a cast beyond the cast range fails and never burns the cooldown. The reticle shows both rings.
+
+## AI commanders
+
+The enemy (and, in allied matches, your teammates) is a layered commander: single-concern layers
+(economy, build, research, production, military, abilities) ticked over a shared context, reading
+per-faction strategy from `src/data/factions.ts` and tuning from `src/data/ai.ts`.
+
+- **Difficulty** — Easy / Normal / Hard, selectable in the menu and persisted. Only Hard carries a
+  modest edge (`incomeMul 1.15`); Easy and Normal are honest economies. Difficulty scales decision
+  tempo, worker/army caps and wave cadence.
+- **Style** — Balanced / Aggressive: how the army is spent (wave size/cadence, retreat threshold,
+  defence radius, harass squads, raid weight).
+- **Match format** — Duel (1v1) or Alliance (2v2: you + an allied AI vs two enemy AIs). Team ids are
+  numeric with alliance relations, so a match fields several commanders on both sides. In Alliance
+  the per-slot commander profiles are fixed (`src/data/matches.ts`); the DIFFICULTY/STYLE chips
+  apply to Duel.
+- **Victory** is coalition-based: raze every opposing team's buildings and workers — a team with
+  neither is out; you win when every opposing team is eliminated.
 
 ## Classic WC2 core
 
@@ -24,8 +45,8 @@ a **dynamic day/night cycle** and a second resource — **moonstone** — that o
 - Box selection, right-click context commands, fog of war (explored/visible), minimap with
   click-to-jump, HP/progress bars, toasts, synthesized sound effects — **zero external assets**
   (all sprites are drawn in code, all SFX synthesized with WebAudio)
-- Victory: raze every enemy building **and** worker (a team with neither loses). Defeat: lose all
-  buildings and workers.
+- Victory: raze every opposing building **and** worker — a team with neither is out; win when every
+  opposing team is eliminated. Defeat: lose your whole coalition's buildings and workers.
 
 ## The two houses
 
@@ -40,6 +61,7 @@ by roster, tech buildings and night economics (mirrored WC2 stat parity — flav
 | tech | `forge` (steel upgrades only) · `sanctum` (priest, embercaller) | — |
 | defence | `tower` → tier-up `ballistatower` | `thornspire` |
 | utility | — | `moonwell` (night-only heal aura) |
+| night refinery | — | `distillery` (Moon Distillery: 40 gold → 10 moonstone / 18 s at night) |
 | hero | `warden` (Twilight Nova) | `hexmother` (Night Shroud) |
 | techs | iron edges/mail tiers, dawn torches, warden oath | night sprint, moon ritual tiers, moon tithe |
 
@@ -85,16 +107,26 @@ Everything is data-first; the registries in `src/data/index.ts` pick it up autom
    card, AI mix and texture keys (`unit_<id>_<team>`, `bld_<id>_<team>`, `cmd_<id>`,
    `icon_<upgradeId|abilityId>`) with no scene changes. If a name is too long for a command-cell
    label, set `cardLabel` — the grid prints `cellLabel(def)`, tooltips keep the full `name`.
-   Ability numbers (`castRange`, `radius`, `damage`, `heal`, `duration`, `auto`) live only on the
-   `AbilityDef`; effects and cards read them, never a copy. UI text resolves ids through
+   Ability numbers (`castRange`, `radius`, `damage`, `heal`, `duration`, `buff`, `auto`,
+   `requiresWounded`) live only on the `AbilityDef`; effect bodies (in `src/systems/abilities.ts`)
+   and cards read them, never a copy. UI text resolves ids through
    `contentName`/`cellName` in `src/data/inspect.ts`. A unit casts only the ability ids listed in
    its `abilities` array: the command card shows one cell per ability id across the selection and
-   each cell always casts through the owning selected unit.
+   each cell always casts through the owning selected unit. Healing scope (own team only, never
+   across an alliance), target selection and the hp write live in `World`
+   (`canHeal`/`unitTargetAt`/`woundedTeamMate`/`healUnit`); effects never re-search targets.
+   Building behaviour stays on the def
+   too (`attack`, `aura`, `refine` for the Moon Distillery's gold→moonstone night conversion,
+   `upgradesTo`); `buildingFacts` renders `attack`/`aura`/`refine` into panel rows and tooltips,
+   and `upgradesTo` appears in the building card footer.
 2. **Art**: add a drawer to `UNIT_DRAWERS` / `BUILDING_DRAWERS` in `src/art/` (16px art baked ×2,
    1px outline, contact shadow, team colour blocks) and an icon glyph in `src/art/icons.ts`.
    UI chrome textures are baked once by `drawUiTextures` in `src/art/ui.ts`.
-3. **Faction AI**: extend `src/data/factions.ts` — build order, unit mix, raid unit, research
-   order and aggression are all profile data the AI reads.
+3. **Faction AI**: extend `src/data/factions.ts` — build order, unit mix, raid unit (`raidCount`),
+   hero timing (`heroReserve`), research order and passive timing are all profile data the AI reads.
+   Difficulty/behaviour rows and the shared `AI_TUNING` live in `src/data/ai.ts`; a new layer is a
+   file in `src/systems/ai/layers/` registered in `AIController`; a new match roster is a setup in
+   `src/data/matches.ts`. Team ramps/textures cover `MAX_TEAMS` (4).
 4. **Mission**: write `src/campaign/missions/<name>.ts` exporting a `MissionDef`, list it in
    `src/campaign/index.ts`. Objectives use the typed kinds the runner evaluates (`select`,
    `harvest`, `build`, `train`, `research`, `kill`, `raze`, `survive`, `rally`); triggers fire on
@@ -143,8 +175,10 @@ npm run build    # type-check + production bundle in dist/
 | Left-drag / left-click | Box select / select |
 | Right-click | Move · attack · harvest gold (Worker selected) |
 | WASD / arrows / screen edges | Scroll camera |
-| Minimap click | Jump camera |
-| ESC | Cancel placement / targeting / selection |
+| Middle-drag | Pan camera |
+| Minimap click / drag | Jump camera |
+| P / SPACE | Quick pause |
+| ESC | Cancel modes / pause menu |
 | H | Field manual |
 | Hover a command card or resource chip | Tooltip: role, cost, live stats, what blocks it now |
 
@@ -156,15 +190,17 @@ Select the **Warden** → Twilight Nova button.
 
 ```
 src/
-  config.ts            enums, globals & view metrics (balance lives in data/)
-  data/                unit/building/upgrade/ability/faction defs + stat pipeline
+  config.ts            Team/MAX_TEAMS, globals & view metrics (balance lives in data/)
+  main.ts              Phaser bootstrap + __EMBERFALL__ eval hooks
+  data/                defs + stat pipeline + inspect.ts + ai.ts (difficulty/behaviour) + matches.ts (rosters)
   campaign/            MissionDef types, runner, progress state, missions/
   textures.ts          procedural sprite/terrain generation
   art/                 palette, pixel kit, unit/building/icon drawers, UI skin
+  ui/                  hover-tooltip surface
   save.ts              save schema v2 + validation
   utils/               rng, synthesized audio
   world/               TileMap (gen + corridors), A* pathfinding, fog, day/night, World sim
   entities/            Entity, Unit (state machine), Building, Projectile
-  systems/             EnemyAI controller (reads faction aiProfile)
+  systems/             layered AI commander (ai/ layers + context), abilities, aiPrefs
   scenes/              Boot, Menu, MissionSelect, Game (sim + HUD + input)
 ```

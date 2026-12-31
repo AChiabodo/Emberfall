@@ -104,8 +104,11 @@ export function findPath(
     for (const [dx, dy] of DIRS) {
       const nx = cx + dx, ny = cy + dy;
       if (!map.canWalk(nx, ny)) continue;
-      // no squeezing diagonally between two blocked tiles
-      if (dx !== 0 && dy !== 0 && (!map.canWalk(cx + dx, cy) || !map.canWalk(cx, cy + dy))) continue;
+      // never cut a BUILDING corner diagonally; terrain (rock/water/tree)
+      // pinches stay crossable so a carved corridor remains connected for
+      // long attack paths instead of reading as an unreachable island
+      if (dx !== 0 && dy !== 0 &&
+        (map.occupancy[map.idx(cx + dx, cy)] !== -1 || map.occupancy[map.idx(cx, cy + dy)] !== -1)) continue;
       const ni = ny * W + nx;
       if (closed[ni]) continue;
       const step = dx !== 0 && dy !== 0 ? 1.414 : 1;
