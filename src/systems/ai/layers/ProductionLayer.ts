@@ -100,6 +100,13 @@ export class ProductionLayer implements AILayer {
       roll -= e.weight;
       if (roll <= 0) { picked = e.id as string; break; }
     }
-    return affordable.has(picked) ? picked : null;
+    const pickedDef = unitDef(picked);
+    if (affordable.has(picked)) return picked;
+    // Save up only when gold is the bottleneck; never stall during daytime waiting for moonstone.
+    if (pickedDef.cost.moon > ctx.world.moon[ctx.team]) {
+      const fallback = entries.find(e => affordable.has(e.id as string));
+      return fallback ? (fallback.id as string) : null;
+    }
+    return null;
   }
 }
