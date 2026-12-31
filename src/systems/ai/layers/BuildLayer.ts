@@ -24,6 +24,7 @@ export class BuildLayer implements AILayer {
       return;
     }
 
+    if (workers.length === 0) return;
     for (const entry of ctx.profile.buildOrder) {
       const have = ctx.buildings().filter(b => b.typeId === entry.id).length;
       if (have >= entry.count) continue;
@@ -31,8 +32,7 @@ export class BuildLayer implements AILayer {
       if (!ctx.canAfford(buildingDef(entry.id).cost,
         entry.reserve * ctx.difficulty.buildReserveScale, 0)) continue;
       const a = ctx.anchor();
-      ctx.raise(entry.id, a.x, a.y);
-      break; // one raise per tick keeps the build order orderly
+      if (ctx.raise(entry.id, a.x, a.y)) break; // one raise per tick; skip blocked entries
     }
   }
 }

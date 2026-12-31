@@ -16,6 +16,7 @@ export class AbilitiesLayer implements AILayer {
   readonly id = 'abilities';
 
   update(ctx: AIContext): void {
+    if (ctx.time < ctx.holdUntil()) return;
     // collect hostile units once per tick instead of per candidate
     const foes = ctx.enemies().filter((e): e is Unit => e.kind === 'unit');
     for (const u of ctx.military()) {

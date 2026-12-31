@@ -207,9 +207,28 @@ export class MissionRunner {
     return { x: keep.x + 96, y: keep.y + 96 };
   }
 
+  exportState(): { startedAt: number; done: string[]; revealed: string[]; progress: Array<[string, number]>; fired: number[] } {
+    return {
+      startedAt: this.startedAt,
+      done: [...this.done],
+      revealed: [...this.revealed],
+      progress: [...this.progress.entries()],
+      fired: [...this.firedTriggers]
+    };
+  }
+
+  restoreState(s: { startedAt: number; done: string[]; revealed: string[]; progress: Array<[string, number]>; fired: number[] }): void {
+    this.startedAt = s.startedAt;
+    this.done = new Set(s.done);
+    this.revealed = new Set(s.revealed);
+    this.progress = new Map(s.progress);
+    this.firedTriggers = new Set(s.fired);
+  }
+
   private checkComplete(): void {
     if (this.over) return;
-    const primary = this.def.objectives.filter(o => !o.optional);
+    // Ignore hidden objectives that were never revealed so a mission cannot soft-lock
+    const primary = this.def.objectives.filter(o => !o.optional && (!o.hidden || this.revealed.has(o.id)));
     if (primary.length > 0 && primary.every(o => this.done.has(o.id))) {
       this.over = true;
       this.host.onComplete();

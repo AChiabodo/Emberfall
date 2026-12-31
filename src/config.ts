@@ -60,7 +60,7 @@ export const TEAM_COLORS = [0x2e6fd8, 0xd23b2f, 0x3fae5a, 0xe8b23c];
 
 // Saves store string ids + a version marker; older schemas are
 // discarded with a toast rather than half-applied.
-export const SAVE_KEY = 'emberfall-save-v3';
+export const SAVE_KEY = 'emberfall-save-v4';
 export const CAMPAIGN_KEY = 'emberfall-campaign-v1';
 /** persisted AI difficulty/behaviour choice (menu selectors) */
 export const AI_PREFS_KEY = 'emberfall-ai-prefs';

@@ -18,7 +18,7 @@ import {
 } from '../data';
 import { readAIPrefs } from '../systems/aiPrefs';
 import { Tooltip, type TooltipSpec } from '../ui/tooltip';
-import { readSave, type SaveGame } from '../save';
+import { readSave, encodeBytes, decodeBytes, type SaveGame } from '../save';
 import { MissionRunner, type MissionHost } from '../campaign/runner';
 import { missionById, nextMissionId } from '../campaign';
 import { markComplete } from '../campaign/state';
@@ -246,8 +246,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     for (const slot of setup.slots) {
       if (slot.controller !== 'ai') continue;
       const controller = new AIController(this.world, slot.team, {
-        difficulty: asDifficulty(this.mission?.rules.ai.difficulty ?? data?.save?.ai?.difficulty ?? slot.difficulty ?? prefs.difficulty),
-        behaviour: asBehaviour(this.mission?.rules.ai.behaviour ?? data?.save?.ai?.behaviour ?? slot.behaviour ?? prefs.behaviour)
+        difficulty: asDifficulty(slot.difficulty ?? this.mission?.rules.ai.difficulty ?? data?.save?.ai?.difficulty ?? prefs.difficulty),
+        behaviour: asBehaviour(slot.behaviour ?? this.mission?.rules.ai.behaviour ?? data?.save?.ai?.behaviour ?? prefs.behaviour)
       });
       this.ais.push(controller);
       // the difficulty's income edge is applied to the commander's team only
@@ -293,6 +293,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       this.buildObjectivePanel();
       this.runner = new MissionRunner(this.world, this.mission, this.missionHost());
       this.runner.start();
+      if (data?.save?.runner) this.runner.restoreState(data.save.runner);
       this.refreshObjectivePanel();
       // a loaded mission save starts unpaused: the briefing is for new starts
       if (!data?.save) this.showBriefing(this.mission);
@@ -882,7 +883,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30002));
     const actions: Array<[string, () => void]> = [
       ['Resume', () => this.togglePause(false)],
-      ['Save Game', () => { this.saveGame(); this.showToast('Progress saved.'); }],
+      ['Save Game', () => {
+        const ok = this.saveGame();
+        this.showToast(ok ? 'Progress saved.' : 'Could not save game (storage full or unavailable).');
+      }],
       ['Load Game', () => this.loadSaved()],
       [this.mission ? 'Restart Mission' : 'Restart Skirmish', () => {
         // keep the roster (alliance 2v2 must not silently drop to duel)
@@ -911,22 +915,26 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.scene.restart({ save });
   }
 
-  private saveGame(): void {
+  private saveGame(): boolean {
     const w = this.world;
     const isDuel = w.setup.id === 'duel';
     const save: SaveGame = {
-      v: 3,
+      v: 4,
       mission: this.mission?.id,
       ...(isDuel ? { ai: { difficulty: this.aiConfig.difficulty, behaviour: this.aiConfig.behaviour } } : {}),
       ...(isDuel ? {} : { setup: w.setup }),
       seed: this.worldSeed,
       time: w.time,
       day: w.dayNight.t,
+      wasNight: w.dayNight.isNight,
       gold: w.activeTeams().map(t => w.gold[t]),
       wood: w.activeTeams().map(t => w.wood[t]),
       moon: w.activeTeams().map(t => w.moon[t]),
       cam: [this.cam.scrollX, this.cam.scrollY],
+      zoom: this.zoomLevel,
+      explored: encodeBytes(w.fog.explored),
       upgrades: w.activeTeams().map(t => [...w.upgrades[t]]),
+      runner: this.runner ? this.runner.exportState() : undefined,
       units: w.units.filter(u => u.alive).map(u => ({
         id: u.typeId, m: u.team, x: u.x, y: u.y, hp: u.hp, xp: u.xp,
         ck: u.carryKind,
@@ -935,24 +943,30 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         mt: u.mineTile ? [u.mineTile.x, u.mineTile.y] : null,
         cr: u.carry,
         ht: u.harvestTimer,
-        mv: u.moveTarget ? [u.moveTarget.x, u.moveTarget.y] : null
+        mv: u.moveTarget ? [u.moveTarget.x, u.moveTarget.y] : null,
+        cd: Object.keys(u.abilityCooldowns).length > 0 ? { ...u.abilityCooldowns } : undefined,
+        buff: u.buff ? { ...u.buff } : null
       })),
       buildings: w.buildings.filter(b => b.alive).map(b => ({
         id: b.typeId, m: b.team, tx: b.tx, ty: b.ty, hp: b.hp,
         uc: b.underConstruction, cp: b.constructProgress,
         q: b.queue.slice(), tp: b.trainProgress, r: b.rally, res: b.research,
-        rt: b.refineTimer
+        rt: b.refineTimer, ac: b.attackCooldown, mt: b.moonTimer
       }))
     };
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify(save));
-    } catch { /* storage unavailable */ }
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private applySave(s: SaveGame): void {
     const w = this.world;
     w.time = s.time;
     w.dayNight.t = s.day;
+    w.syncDayPhase();
     const teams = w.activeTeams();
     teams.forEach((t, i) => {
       w.gold[t] = s.gold[i];
@@ -960,11 +974,20 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       w.moon[t] = s.moon[i];
       w.upgrades[t] = new Set(s.upgrades[i]);
     });
+    if (s.explored) {
+      const dec = decodeBytes(s.explored, w.fog.explored.length);
+      if (dec) {
+        w.fog.explored.set(dec);
+        w.fogDirty = true;
+      }
+    }
     for (const us of s.units) {
       const u = w.createUnit(us.id, us.m as Team, us.x, us.y);
       u.hp = us.hp;
       u.xp = us.xp;
       u.carryKind = us.ck ?? 'gold';
+      if (us.cd) u.abilityCooldowns = { ...us.cd };
+      if (us.buff) u.buff = { ...us.buff };
       // Resume worker gathering loops & active move orders after loading a save
       if (us.st === 'harvest' && us.mt) {
         u.mineTile = { x: us.mt[0], y: us.mt[1] };
@@ -981,6 +1004,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
           u.harvestPhase = 'toMine';
           u.setPathTo(w, (us.mt[0] + 0.5) * TILE, (us.mt[1] + 0.5) * TILE);
         }
+      } else if (us.st === 'harvest' && us.cr && us.cr > 0) {
+        u.carry = us.cr;
+        u.state = 'idle';
       } else if ((us.st === 'move' || us.st === 'attackmove') && us.mv) {
         if (us.st === 'attackmove') u.orderAttackMove(us.mv[0], us.mv[1]);
         else u.orderMove(us.mv[0], us.mv[1]);
@@ -998,14 +1024,22 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       b.rally = bs.r;
       b.research = bs.res ?? null;
       b.refineTimer = bs.rt ?? 0;
+      b.attackCooldown = bs.ac ?? 0;
+      b.moonTimer = bs.mt ?? 0;
     }
     for (const t of teams) {
       w.keeps[t] = w.buildings.find(b => b.alive && b.team === t &&
         b.def.isKeep && !b.underConstruction) ?? null;
     }
     w.syncKeeps();
-    this.cam.scrollX = s.cam[0];
-    this.cam.scrollY = s.cam[1];
+    const z = s.zoom !== undefined ? Phaser.Math.Clamp(s.zoom, 0.65, 2) : 1;
+    this.zoomLevel = z;
+    this.targetZoom = z;
+    this.cam.setZoom(z);
+    const clamped = this.clampCameraCenter(s.cam[0] + VIEW_W / 2, s.cam[1] + VIEW_H / 2, z);
+    this.cam.scrollX = clamped.cx - VIEW_W / 2;
+    this.cam.scrollY = clamped.cy - VIEW_H / 2;
+    this.zoomText?.setText(`${Math.round(z * 100)}%`);
   }
 
   /** pause-panel readout: opposing commanders (duel = the one enemy, alliance = both foes) */
@@ -1456,7 +1490,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const e = sel[0];
     const parts: string[] = [
       String(sel.length), String(e.id), String(Math.ceil(e.hp)), e.kind,
-      String(this.world.upgrades[0].size), String(this.world.upgrades[1].size)
+      this.world.activeTeams().map(t => String(this.world.upgrades[t].size)).join(',')
     ];
     if (e.kind === 'building') {
       const b = e as Building;
@@ -1595,7 +1629,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       String(Math.floor(this.world.moon[Team.Player])),
       this.world.buildingsOf(Team.Player)
         .map(b => `${b.typeId}${b.underConstruction ? '*' : ''}`).sort().join(','),
-      `${[...this.world.upgrades[0]].sort().join(',')}/${[...this.world.upgrades[1]].sort().join(',')}`,
+      this.world.activeTeams().map(t => [...this.world.upgrades[t]].sort().join(',')).join('/'),
       String(this.world.countTag(Team.Player, 'hero')));
     const sig = parts.join('|');
     if (sig === this.cmdSig) return;
@@ -1917,13 +1951,14 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (this.toast) { this.toast.destroy(); this.toast = undefined; }
     if (this.toastTimer) { this.toastTimer.remove(); this.toastTimer = undefined; }
     // parchment note: ink text on a parchment strip with brass edge
+    const baseDepth = this.paused ? 30005 : 20005;
     const t = this.add.text(0, 0, msg, {
       fontFamily: BODY_FONT, fontSize: '14px', color: UI_COLOR.ink
-    }).setOrigin(0.5).setScrollFactor(0).setDepth(20006);
+    }).setOrigin(0.5).setScrollFactor(0).setDepth(baseDepth + 1);
     const bg = this.add.rectangle(0, 0, t.width + 28, t.height + 14, PAL.uiParchment)
-      .setStrokeStyle(1, PAL.uiGoldDim).setScrollFactor(0).setDepth(20005);
+      .setStrokeStyle(1, PAL.uiGoldDim).setScrollFactor(0).setDepth(baseDepth);
     const c = this.add.container(VIEW_W / 2, HUD_TOP + 34, [bg, t])
-      .setScrollFactor(0).setDepth(20005).setAlpha(0);
+      .setScrollFactor(0).setDepth(baseDepth).setAlpha(0);
     this.toast = c;
     this.routeHud([c]);
     this.tweens.add({ targets: c, alpha: 1, duration: 180 });

@@ -53,6 +53,7 @@ export class ProductionLayer implements AILayer {
       const want = Math.max(1, Math.round(ctx.profile.raidCount * ctx.behaviour.raidWeightMul));
       if (w.countUnits(ctx.team, raidId) + queuedOf(raidId) < want &&
         w.gold[ctx.team] >= raidDef.cost.gold &&
+        w.wood[ctx.team] >= raidDef.cost.wood &&
         w.moon[ctx.team] >= raidDef.cost.moon + ctx.profile.raidMoonReserve) {
         const host = completed.find(b => b.def.trains.includes(raidId));
         if (host) ctx.queueUnit(host, raidId);
@@ -102,8 +103,8 @@ export class ProductionLayer implements AILayer {
     }
     const pickedDef = unitDef(picked);
     if (affordable.has(picked)) return picked;
-    // Save up only when gold is the bottleneck; never stall during daytime waiting for moonstone.
-    if (pickedDef.cost.moon > ctx.world.moon[ctx.team]) {
+    // Save up only when gold is the bottleneck; never stall waiting on wood or daytime moonstone.
+    if (pickedDef.cost.moon > ctx.world.moon[ctx.team] || pickedDef.cost.wood > ctx.world.wood[ctx.team]) {
       const fallback = entries.find(e => affordable.has(e.id as string));
       return fallback ? (fallback.id as string) : null;
     }

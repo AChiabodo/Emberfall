@@ -16,6 +16,7 @@ export class ResearchLayer implements AILayer {
       const host = ctx.completed().find(b => b.def.researches.includes(upId) && !b.research);
       if (!host) continue;
       const def = upgradeDef(upId);
+      if (def.requires?.some(r => !ctx.world.requirementMet(ctx.team, r))) continue;
       if (!ctx.canAfford(def.cost, ctx.difficulty.techGoldReserve, ctx.difficulty.moonReserve)) continue;
       ctx.world.startResearch(host, upId);
       break; // one research started per tick

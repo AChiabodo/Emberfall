@@ -74,6 +74,7 @@ export class MilitaryLayer implements AILayer {
 
   /** commit the whole army at the nearest hostile building (else unit) */
   private wave(ctx: AIContext, mil: Unit[], anchor: { x: number; y: number }, t: number): void {
+    if (ctx.memory.lastDefenceAt === t) return;
     if (t < ctx.waveGateAt() || t < ctx.memory.regroupUntil ||
       t - ctx.memory.lastWaveAt < ctx.waveCooldown() || mil.length < ctx.wavePop()) return;
     const target = this.nearestTarget(ctx, anchor, true);

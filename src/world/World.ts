@@ -82,6 +82,11 @@ export class World {
 
   private fogTimer = 0;
   private victoryTimer = 0;
+  /** Sync cached day/night edge after loading a save so night toast doesn't refire. */
+  syncDayPhase(): void {
+    this.wasNight = this.dayNight.isNight;
+  }
+
   private wasNight = false;
   private listeners = new Map<string, Array<(p: unknown) => void>>();
 

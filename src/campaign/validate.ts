@@ -15,8 +15,11 @@ export function validateMission(def: MissionDef): string[] {
   if (def.rules.playerFaction && !has(FACTIONS, def.rules.playerFaction)) {
     issues.push(`unknown playerFaction "${def.rules.playerFaction}"`);
   }
+  const activeTeams = new Set<number>([0, 1]);
   for (const extra of def.rules.extraFactions ?? []) {
     if (!has(FACTIONS, extra.faction)) issues.push(`unknown extra faction "${extra.faction}"`);
+    if (activeTeams.has(extra.team)) issues.push(`duplicate team id ${extra.team} in extraFactions`);
+    activeTeams.add(extra.team);
   }
   for (const b of def.map.buildings) {
     if (!has(BUILDINGS, b.id)) issues.push(`unknown map building "${b.id}"`);
@@ -32,6 +35,8 @@ export function validateMission(def: MissionDef): string[] {
       if (o.target && !has(UNITS, o.target)) issues.push(`objective "${o.id}" unknown unit "${o.target}"`);
     } else if (o.kind === 'research') {
       if (o.target && !has(UPGRADES, o.target)) issues.push(`objective "${o.id}" unknown upgrade "${o.target}"`);
+    } else if ((o.kind === 'survive' || o.kind === 'harvest' || o.kind === 'kill') && (o.count === undefined || o.count <= 0)) {
+      issues.push(`objective "${o.id}" missing positive count`);
     }
   }
   for (const tr of def.triggers) {
@@ -39,7 +44,10 @@ export function validateMission(def: MissionDef): string[] {
       issues.push(`trigger references unknown objective "${tr.when.objective}"`);
     }
     for (const a of tr.actions) {
-      if (a.type === 'spawn' && !has(UNITS, a.unit)) issues.push(`spawn references unknown unit "${a.unit}"`);
+      if (a.type === 'spawn') {
+        if (!has(UNITS, a.unit)) issues.push(`spawn references unknown unit "${a.unit}"`);
+        if (!activeTeams.has(a.team)) issues.push(`spawn references inactive team ${a.team}`);
+      }
       if (a.type === 'reveal' && !objIds.has(a.objective)) issues.push(`reveal references unknown objective "${a.objective}"`);
     }
   }

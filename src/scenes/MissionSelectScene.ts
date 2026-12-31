@@ -116,7 +116,8 @@ export class MissionSelectScene extends Phaser.Scene {
     lines.push('');
     lines.push('OBJECTIVES:');
     for (const o of m.objectives) {
-      lines.push(`  ${o.optional ? '·' : '▸'} ${o.text}${o.hidden ? ' (revealed in play)' : ''}`);
+      const label = o.hidden ? '??? (revealed in play)' : o.text;
+      lines.push(`  ${o.optional ? '·' : '▸'} ${label}`);
     }
     this.detailBody.setText(lines.join('\n'));
   }

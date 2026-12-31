@@ -43,11 +43,11 @@ export const MISSION_HOLD_THE_DAWN: MissionDef = {
   },
   rules: {
     dayT: 30,
-    ai: { faction: 'coven', passiveUntil: 175 }
+    ai: { faction: 'coven', difficulty: 'normal', passiveUntil: 210 }
   },
   objectives: [
     { id: 'survive', kind: 'survive', count: 215, text: 'Survive two nights.' },
-    { id: 'haul', kind: 'harvest', count: 250, optional: true, text: 'Haul 250 gold (optional).' }
+    { id: 'haul', kind: 'harvest', harvestKind: 'gold', count: 250, optional: true, text: 'Haul 250 gold (optional).' }
   ],
   triggers: [
     {

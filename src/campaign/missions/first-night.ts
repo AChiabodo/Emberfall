@@ -41,15 +41,15 @@ export const MISSION_FIRST_NIGHT: MissionDef = {
   },
   rules: {
     dayT: 20,
-    ai: { faction: 'coven', passiveUntil: 70 }
+    ai: { faction: 'coven', difficulty: 'normal', passiveUntil: 75 }
   },
   objectives: [
     { id: 'select', kind: 'select', text: 'Select your workers.' },
-    { id: 'harvest', kind: 'harvest', count: 60, text: 'Haul 60 gold from the mine.' },
+    { id: 'harvest', kind: 'harvest', harvestKind: 'gold', count: 60, text: 'Haul 60 gold from the mine.' },
     { id: 'barracks', kind: 'build', target: 'barracks', text: 'Raise a Barracks.' },
     { id: 'guard', kind: 'train', target: 'guard', text: 'Train a Guard.' },
     { id: 'rally', kind: 'rally', text: 'Set a rally point.' },
-    { id: 'night', kind: 'survive', count: 105, hidden: true, text: 'Survive the first night.' }
+    { id: 'night', kind: 'survive', count: 100, hidden: true, text: 'Survive the first night.' }
   ],
   triggers: [
     {
@@ -60,10 +60,10 @@ export const MISSION_FIRST_NIGHT: MissionDef = {
       ]
     },
     {
-      when: { time: 70 },
+      when: { time: 75 },
       actions: [
-        { type: 'spawn', unit: 'nightshade', team: 1, count: 2, near: 'playerKeep' },
-        { type: 'hint', text: 'Raiders! Keep the line between them and your workers.' }
+        { type: 'spawn', unit: 'nightshade', team: 1, count: 1, near: 'playerKeep' },
+        { type: 'hint', text: 'Raider! Put your Guard between it and your workers.' }
       ]
     }
   ],

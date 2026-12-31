@@ -46,7 +46,7 @@ export const MISSION_BREAK_THE_COVEN: MissionDef = {
   },
   rules: {
     dayT: 10,
-    ai: { faction: 'coven', passiveUntil: 20 }
+    ai: { faction: 'coven', difficulty: 'normal', passiveUntil: 20 }
   },
   objectives: [
     { id: 'raze', kind: 'raze', target: 'covenkeep', count: 1, text: 'Raze the Coven Keep.' },
