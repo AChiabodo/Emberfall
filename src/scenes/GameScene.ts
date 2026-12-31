@@ -85,12 +85,17 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private barsG!: Phaser.GameObjects.Graphics;
   private boxG!: Phaser.GameObjects.Graphics;
   private targetG!: Phaser.GameObjects.Graphics;
+  private markerG!: Phaser.GameObjects.Graphics;
+  private orderMarkers: Array<{
+    x: number; y: number; kind: 'move' | 'attack' | 'gold' | 'wood' | 'rally';
+    age: number; life: number;
+  }> = [];
   private nightOverlay!: Phaser.GameObjects.Rectangle;
   private hudCam!: Phaser.Cameras.Scene2D.Camera;
   private zoomLevel = 1;
   private targetZoom = 1;
   private zoomText!: Phaser.GameObjects.Text;
-  private lastChildCount = -1;
+  private routedObjs = new WeakSet<Phaser.GameObjects.GameObject>();
   private ambientTimer = 0;
 
   // HUD elements
@@ -117,6 +122,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private selPanelSig = '';
   private cmdButtons: Phaser.GameObjects.GameObject[] = [];
   private cmdSig = '';
+  private lastCmdSelKey = '';
   private cmdPage = 0;
   private minimapTex!: Phaser.Textures.CanvasTexture;
   private minimapImg!: Phaser.GameObjects.Image;
@@ -183,6 +189,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.targetingAttackMove = false;
     this.cmdPage = 0;
     this.cmdSig = '';
+    this.lastCmdSelKey = '';
     this.toast = undefined;
     this.toastTimer = undefined;
     this.helpOpen = false;
@@ -197,7 +204,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.targetingRally = false;
     this.zoomLevel = 1;
     this.targetZoom = 1;
-    this.lastChildCount = -1;
+    this.routedObjs = new WeakSet();
+    this.orderMarkers = [];
     this.ambientTimer = 0;
     this.runner?.dispose();
     this.runner = undefined;
@@ -269,12 +277,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.barsG = this.add.graphics().setDepth(10001);
     this.boxG = this.add.graphics().setDepth(10002);
     this.targetG = this.add.graphics().setDepth(10002);
+    this.markerG = this.add.graphics().setDepth(9998);
 
     this.nightOverlay = this.add.rectangle(VIEW_W / 2, VIEW_H / 2, VIEW_W, VIEW_H, PAL.night, 1)
       .setScrollFactor(0).setDepth(19999).setAlpha(0);
 
     this.buildHUD();
-    this.tooltip = new Tooltip(this);
+    this.tooltip = new Tooltip(this, objs => this.routeHud(objs));
     if (this.mission) {
       this.buildObjectivePanel();
       this.runner = new MissionRunner(this.world, this.mission, this.missionHost());
@@ -313,19 +322,23 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
   }
 
-  /** Route world objects strictly to main cam and HUD/overlays strictly to hudCam (zoom=1). */
+  /** Immediately route a batch of newly created HUD objects so they never flash on the world cam. */
+  private routeHud(objs: Phaser.GameObjects.GameObject[]): void {
+    for (const obj of objs) {
+      this.cam.ignore(obj);
+      this.routedObjs.add(obj);
+    }
+  }
+
+  /** Route every unrouted scene object strictly to either main cam (world) or hudCam (zoom=1). */
   private syncCameras(): void {
-    const list = this.children.list;
-    if (list.length === this.lastChildCount) return;
-    this.lastChildCount = list.length;
-    for (const obj of list) {
+    for (const obj of this.children.list) {
+      if (this.routedObjs.has(obj)) continue;
+      this.routedObjs.add(obj);
       const go = obj as Phaser.GameObjects.GameObject & { scrollFactorX?: number; depth?: number };
       const isHud = go.scrollFactorX === 0 && (go.depth ?? 0) >= 19000;
-      if (isHud) {
-        this.cam.ignore(obj);
-      } else {
-        this.hudCam.ignore(obj);
-      }
+      if (isHud) this.cam.ignore(obj);
+      else this.hudCam.ignore(obj);
     }
   }
 
@@ -418,6 +431,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.drawBars();
     this.drawTargeting();
     this.updateHUD(dt);
+    this.updateOrderMarkers(dt);
     this.updateNight();
     this.updateAmbientFx(dt);
     this.syncCameras();
@@ -620,6 +634,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const enemies = this.world.visibleEnemiesAt(wx, wy);
     if (enemies.length) {
       this.world.commandAttack(this.selectedUnits(), enemies[0]);
+      this.spawnOrderMarker(enemies[0].x, enemies[0].y, 'attack');
       sfx.click();
       return;
     }
@@ -631,12 +646,14 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       const tile = this.world.map.at(t.x, t.y);
       if (tile === Tile.Gold || tile === Tile.Tree) {
         this.world.commandHarvest(workers, t.x, t.y);
+        this.spawnOrderMarker((t.x + 0.5) * TILE, (t.y + 0.5) * TILE, tile === Tile.Tree ? 'wood' : 'gold');
         sfx.click();
         return;
       }
     }
 
     this.world.commandMove(units, wx, wy);
+    this.spawnOrderMarker(wx, wy, 'move');
     sfx.click();
   }
 
@@ -738,6 +755,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private confirmAttackMove(wx: number, wy: number): void {
     this.world.commandAttackMove(this.selectedUnits(), wx, wy);
+    this.spawnOrderMarker(wx, wy, 'attack');
     this.targetingAttackMove = false;
     sfx.click();
   }
@@ -761,7 +779,49 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.targetingRally = false;
     if (!b) return;
     b.rally = { x: wx, y: wy };
+    this.spawnOrderMarker(wx, wy, 'rally');
     this.showToast('Rally point set — new units will march there.');
+  }
+
+  private spawnOrderMarker(x: number, y: number, kind: 'move' | 'attack' | 'gold' | 'wood' | 'rally'): void {
+    this.orderMarkers.push({ x, y, kind, age: 0, life: 0.58 });
+  }
+
+  /** Classic WC2 / C&C animated converging cross & ring where an order landed. */
+  private updateOrderMarkers(dt: number): void {
+    const g = this.markerG;
+    g.clear();
+    if (this.orderMarkers.length === 0) return;
+    const alive: typeof this.orderMarkers = [];
+    for (const m of this.orderMarkers) {
+      m.age += dt;
+      if (m.age >= m.life) continue;
+      alive.push(m);
+      const t = m.age / m.life;
+      const alpha = 1 - t * t;
+      const color = m.kind === 'attack' ? PAL.boxBad
+        : m.kind === 'gold' ? PAL.gold.hi
+        : m.kind === 'wood' ? PAL.wood.light
+        : m.kind === 'rally' ? PAL.moon.hi
+        : PAL.boxSel;
+      const r = Phaser.Math.Linear(20, 4, t);
+      const arm = Phaser.Math.Linear(9, 4, t);
+      // Outer contracting ring
+      g.lineStyle(2, PAL.outline, alpha * 0.7);
+      g.strokeCircle(m.x, m.y, r + 1);
+      g.lineStyle(2, color, alpha);
+      g.strokeCircle(m.x, m.y, r);
+      // Four inward-pointing crosshairs (WC2 chevron feel)
+      const diag = r * 0.65;
+      g.lineBetween(m.x - diag - arm, m.y - diag - arm, m.x - diag, m.y - diag);
+      g.lineBetween(m.x + diag + arm, m.y - diag - arm, m.x + diag, m.y - diag);
+      g.lineBetween(m.x - diag - arm, m.y + diag + arm, m.x - diag, m.y + diag);
+      g.lineBetween(m.x + diag + arm, m.y + diag + arm, m.x + diag, m.y + diag);
+      // Crisp pulsing center dot
+      g.fillStyle(color, alpha);
+      g.fillCircle(m.x, m.y, 2.5);
+    }
+    this.orderMarkers = alive;
   }
 
   // ==========================================================
@@ -824,6 +884,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       objs.push(rect, txt);
     });
     this.pausePanel = objs;
+    this.routeHud(objs);
   }
 
   /** Load Game: rebuild the match from the stored save. */
@@ -851,7 +912,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       upgrades: w.activeTeams().map(t => [...w.upgrades[t]]),
       units: w.units.filter(u => u.alive).map(u => ({
         id: u.typeId, m: u.team, x: u.x, y: u.y, hp: u.hp, xp: u.xp,
-        ck: u.carryKind
+        ck: u.carryKind,
+        st: u.state,
+        hph: u.harvestPhase,
+        mt: u.mineTile ? [u.mineTile.x, u.mineTile.y] : null,
+        cr: u.carry,
+        ht: u.harvestTimer,
+        mv: u.moveTarget ? [u.moveTarget.x, u.moveTarget.y] : null
       })),
       buildings: w.buildings.filter(b => b.alive).map(b => ({
         id: b.typeId, m: b.team, tx: b.tx, ty: b.ty, hp: b.hp,
@@ -881,6 +948,29 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       u.hp = us.hp;
       u.xp = us.xp;
       u.carryKind = us.ck ?? 'gold';
+      // Resume worker gathering loops & active move orders after loading a save
+      if (us.st === 'harvest' && us.mt) {
+        u.mineTile = { x: us.mt[0], y: us.mt[1] };
+        u.carry = us.cr ?? 0;
+        u.harvestTimer = us.ht ?? 0;
+        u.state = 'harvest';
+        if (u.carry > 0 || us.hph === 'toDrop') {
+          u.harvestPhase = 'toDrop';
+          const drop = w.nearestDropoff(u);
+          if (drop) u.setPathTo(w, drop.x, drop.y);
+        } else if (us.hph === 'mining') {
+          u.harvestPhase = 'mining';
+        } else {
+          u.harvestPhase = 'toMine';
+          u.setPathTo(w, (us.mt[0] + 0.5) * TILE, (us.mt[1] + 0.5) * TILE);
+        }
+      } else if ((us.st === 'move' || us.st === 'attackmove') && us.mv) {
+        if (us.st === 'attackmove') u.orderAttackMove(us.mv[0], us.mv[1]);
+        else u.orderMove(us.mv[0], us.mv[1]);
+      } else if (us.mt && u.isWorker) {
+        u.mineTile = { x: us.mt[0], y: us.mt[1] };
+        u.carry = us.cr ?? 0;
+      }
     }
     for (const bs of s.buildings) {
       const b = new Building(w, bs.id, bs.m as Team, bs.tx, bs.ty, !bs.uc);
@@ -1157,13 +1247,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }).setOrigin(0.5).setScrollFactor(0).setDepth(20003);
     helpBtn.on('pointerdown', () => this.toggleHelp());
     this.chipTooltip({ x0: 4, y0: 8, x1: 118, y1: 40 },
-      { title: 'Gold', body: 'Mined by Workers from gold shafts and hauled to a Keep; pays for buildings, units and research.' });
+      { title: 'Gold', body: 'Mined from gold shafts and returned to your Keep. Pays for most buildings, units and upgrades.' });
     this.chipTooltip({ x0: 122, y0: 8, x1: 236, y1: 40 },
-      { title: 'Wood', body: 'Chopped by Workers from forests and hauled to a Keep; heavy for Ash halls, archers and siege.' });
+      { title: 'Wood', body: 'Chopped from trees and returned to your Keep. Used heavily by Ash Pact halls, Archers and Catapults.' });
     this.chipTooltip({ x0: 240, y0: 8, x1: 356, y1: 40 },
-      { title: 'Moonstone', body: 'Distilled by Keeps at night (2x faster for Coven) and Distilleries; fuels NightShades and night techs.' });
+      { title: 'Moonstone', body: 'Generated only at night by Keeps (twice as fast for Coven) and Moon Distilleries. Unlocks NightShades and night upgrades.' });
     this.chipTooltip({ x0: 956, y0: 8, x1: 1084, y1: 40 },
-      { title: 'Day and night', body: 'At night vision shrinks 45% except NightShades, and the Coven raids after dusk.' });
+      { title: 'Day / Night', body: 'Night cuts vision by 45% for most units. NightShades keep full sight and hit harder after dusk.' });
     helpBtn.on('pointerover', () => this.tooltip?.show({
       title: 'Field manual (H)', body: 'Controls, night rules and veterancy at a glance.'
     }, { x: 1250, y: 9 }));
@@ -1205,15 +1295,15 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     for (let row = 0; row < 3; row++) {
       for (let col = 0; col < 2; col++) {
         const [lx, vx] = factPos[col];
-        this.selFactL.push(this.add.text(lx, 622 + row * 16, '', {
+        this.selFactL.push(this.add.text(lx, 630 + row * 14, '', {
           fontFamily: BODY_FONT, fontSize: '11px', color: UI_COLOR.dim
         }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20003));
-        this.selFactV.push(this.add.text(vx, 622 + row * 16, '', {
+        this.selFactV.push(this.add.text(vx, 630 + row * 14, '', {
           fontFamily: BODY_FONT, fontSize: '11px', color: UI_COLOR.text
         }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20003));
       }
     }
-    this.selNote = this.add.text(100, 668, '', {
+    this.selNote = this.add.text(100, 670, '', {
       fontFamily: BODY_FONT, fontSize: '11px', color: UI_COLOR.body,
       wordWrap: { width: 456 }, maxLines: 2
     }).setOrigin(0, 0).setScrollFactor(0).setDepth(20003);
@@ -1491,7 +1581,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const sig = parts.join('|');
     if (sig === this.cmdSig) return;
     this.cmdSig = sig;
-    this.tooltip?.hide();
+    const selKey = sel.map(e => `${e.kind}${e.id}`).join(',');
+    if (selKey !== this.lastCmdSelKey) {
+      this.lastCmdSelKey = selKey;
+      this.tooltip?.hide();
+    }
 
     for (const o of this.cmdButtons) o.destroy();
     this.cmdButtons = [];
@@ -1664,6 +1758,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         this.cmdSig = '';
       });
       this.cmdButtons.push(rect, txt);
+      this.routeHud([rect, txt]);
     }
   }
 
@@ -1699,6 +1794,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.fitText(costT, CELL_W - 4);
     slot.on('pointerdown', () => { this.tooltip?.hide(); sfx.resume(); cb(); });
     this.cmdButtons.push(slot, icon, labelT, costT);
+    // Synchronously route new command-card items onto hudCam so swapping cards never flickers
+    this.routeHud([slot, icon, labelT, costT]);
   }
 
   /** elide with an ellipsis so cell text can never overflow its slot */
@@ -1794,6 +1891,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const c = this.add.container(VIEW_W / 2, HUD_TOP + 34, [bg, t])
       .setScrollFactor(0).setDepth(20005).setAlpha(0);
     this.toast = c;
+    this.routeHud([c]);
     this.tweens.add({ targets: c, alpha: 1, duration: 180 });
     this.toastTimer = this.time.delayedCall(3400, () => {
       this.tweens.add({
@@ -1851,6 +1949,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }).setOrigin(0.5, 0).setScrollFactor(0).setDepth(20008);
     objs.push(title, rule, body);
     this.helpPanel = objs;
+    this.routeHud(objs);
   }
 
   // ==========================================================

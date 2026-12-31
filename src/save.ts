@@ -26,6 +26,12 @@ export interface SaveGame {
   units: Array<{
     id: string; m: number; x: number; y: number; hp: number; xp: number;
     ck?: 'gold' | 'wood';
+    st?: 'idle' | 'move' | 'attackmove' | 'attack' | 'harvest';
+    hph?: 'idle' | 'toMine' | 'mining' | 'toDrop';
+    mt?: [number, number] | null;
+    cr?: number;
+    ht?: number;
+    mv?: [number, number] | null;
   }>;
   buildings: Array<{
     id: string; m: number; tx: number; ty: number; hp: number;
@@ -56,9 +62,19 @@ export function validateSave(raw: unknown): SaveGame | null {
     if (asBehaviour(s.ai.behaviour) !== s.ai.behaviour) return null;
   }
   try {
+    const UNIT_STATES = new Set(['idle', 'move', 'attackmove', 'attack', 'harvest']);
+    const HARVEST_PHASES = new Set(['idle', 'toMine', 'mining', 'toDrop']);
     for (const u of s.units) {
       unitDef(u.id);
       if (u.ck !== undefined && u.ck !== 'gold' && u.ck !== 'wood') return null;
+      if (u.st !== undefined && !UNIT_STATES.has(u.st)) return null;
+      if (u.hph !== undefined && !HARVEST_PHASES.has(u.hph)) return null;
+      if (u.mt !== undefined && u.mt !== null &&
+        (!Array.isArray(u.mt) || u.mt.length !== 2 || !Number.isInteger(u.mt[0]) || !Number.isInteger(u.mt[1]))) return null;
+      if (u.cr !== undefined && (typeof u.cr !== 'number' || !Number.isFinite(u.cr) || u.cr < 0)) return null;
+      if (u.ht !== undefined && (typeof u.ht !== 'number' || !Number.isFinite(u.ht) || u.ht < 0)) return null;
+      if (u.mv !== undefined && u.mv !== null &&
+        (!Array.isArray(u.mv) || u.mv.length !== 2 || !Number.isFinite(u.mv[0]) || !Number.isFinite(u.mv[1]))) return null;
     }
     for (const b of s.buildings) {
       buildingDef(b.id);

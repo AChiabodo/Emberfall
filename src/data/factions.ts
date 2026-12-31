@@ -9,7 +9,7 @@ import type { FactionDef } from './types';
 export const FACTIONS: Record<string, FactionDef> = {
   ash: {
     id: 'ash', name: 'Ash Pact', team: 0, keepId: 'keep',
-    blurb: 'Steel and ember. Keeps burn bright by day and hold the line.',
+    blurb: 'Armoured defenders with strong ranged and siege support. Built for steady daytime pushes.',
     ai: {
       workerTarget: t => Math.min(10, 5 + Math.floor(t / 45)),
       buildOrder: [
@@ -32,7 +32,7 @@ export const FACTIONS: Record<string, FactionDef> = {
   },
   coven: {
     id: 'coven', name: 'Night Coven', team: 1, keepId: 'covenkeep',
-    blurb: 'Raiders of the dark. They strike when the torches go out.',
+    blurb: 'Fast night raiders powered by moonstone alchemy. Strongest once the sun goes down.',
     ai: {
       workerTarget: t => Math.min(10, 5 + Math.floor(t / 45)),
       buildOrder: [

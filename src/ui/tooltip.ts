@@ -29,7 +29,10 @@ export class Tooltip {
   private title = '';
   private lines: string[] = [];
 
-  constructor(private scene: Phaser.Scene) {}
+  constructor(
+    private scene: Phaser.Scene,
+    private onShow?: (objs: Phaser.GameObjects.GameObject[]) => void
+  ) {}
 
   /**
    * Float the panel beside the anchor: above when there is room, below
@@ -98,6 +101,8 @@ export class Tooltip {
       }
     }
     this.objs = objs;
+    // Route synchronously onto the HUD camera so the tooltip never flashes on the world camera
+    this.onShow?.(objs);
     this.open = true;
     this.title = spec.title;
     this.lines = objs.filter((o): o is Phaser.GameObjects.Text =>
