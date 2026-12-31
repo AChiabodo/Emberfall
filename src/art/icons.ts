@@ -88,38 +88,38 @@ const BUILDING_ICONS: Record<string, (px: Px) => void> = {
     px.rect(7, 9, 2, 3, PAL.rock.deep);
   },
   covenkeep: px => {
-    px.rect(4, 5, 3, 9, PAL.rock.base);
-    px.rect(9, 5, 3, 9, PAL.rock.base);
-    px.rect(3, 3, 2, 2, PAL.rock.base);
-    px.rect(6, 3, 2, 2, PAL.rock.base);
-    px.rect(8, 3, 2, 2, PAL.rock.base);
-    px.rect(11, 3, 2, 2, PAL.rock.base);
-    px.rect(6, 8, 4, 6, PAL.rock.shadow);
-    px.rect(7, 10, 2, 4, PAL.timber.deep);
-    px.tri(6, 7, 8, 4, 10, 7, PAL.rock.shadow);
+    px.rect(4, 5, 3, 9, PAL.obsidian.base);
+    px.rect(9, 5, 3, 9, PAL.obsidian.base);
+    px.rect(3, 3, 2, 2, PAL.obsidian.light);
+    px.rect(6, 3, 2, 2, PAL.obsidian.light);
+    px.rect(8, 3, 2, 2, PAL.obsidian.light);
+    px.rect(11, 3, 2, 2, PAL.obsidian.light);
+    px.rect(6, 8, 4, 6, PAL.obsidian.shadow);
+    px.rect(7, 10, 2, 4, PAL.shade);
+    px.tri(6, 7, 8, 3, 10, 7, PAL.covenRoof.base);
     px.px(8, 3, PAL.moon.hi);
   },
   shadowhall: px => {
-    px.tri(3, 8, 8, 2, 13, 8, PAL.rock.shadow);
-    px.rect(4, 8, 8, 6, PAL.rock.base);
-    px.rect(4, 8, 8, 1, PAL.rock.light);
-    px.rect(7, 10, 2, 4, PAL.timber.deep);
-    px.rect(5, 9, 2, 2, PAL.team1.base);
+    px.tri(3, 8, 8, 2, 13, 8, PAL.covenRoof.base);
+    px.rect(4, 8, 8, 6, PAL.obsidian.base);
+    px.rect(4, 8, 8, 1, PAL.obsidian.light);
+    px.rect(7, 10, 2, 4, PAL.shade);
+    px.rect(5, 9, 2, 2, PAL.moon.base);
   },
   moonshrine: px => {
     px.ellipse(8, 11, 6, 3, PAL.stone.shadow);
     px.ellipse(8, 10, 5, 2, PAL.stone.light);
-    px.rect(7, 4, 2, 6, PAL.rock.shadow);
+    px.rect(7, 4, 2, 6, PAL.obsidian.shadow);
     px.ellipse(8, 4, 3, 3, PAL.moon.base);
-    px.ellipse(9, 3, 2, 2, PAL.rock.shadow);
+    px.ellipse(9, 3, 2, 2, PAL.obsidian.deep);
     px.px(7, 3, PAL.moon.hi);
   },
   thornspire: px => {
-    px.rect(6, 5, 4, 9, PAL.rock.shadow);
-    px.rect(5, 3, 6, 2, PAL.rock.deep);
-    px.tri(4, 3, 5, 0, 6, 3, PAL.rock.deep);
-    px.tri(7, 3, 8, 0, 9, 3, PAL.rock.deep);
-    px.tri(10, 3, 11, 0, 12, 3, PAL.rock.deep);
+    px.rect(6, 5, 4, 9, PAL.obsidian.shadow);
+    px.rect(5, 3, 6, 2, PAL.obsidian.deep);
+    px.tri(4, 3, 5, 0, 6, 3, PAL.obsidian.deep);
+    px.tri(7, 3, 8, 0, 9, 3, PAL.obsidian.deep);
+    px.tri(10, 3, 11, 0, 12, 3, PAL.obsidian.deep);
     px.rect(7, 8, 2, 3, PAL.moon.base);
   },
   moonwell: px => {
@@ -129,18 +129,18 @@ const BUILDING_ICONS: Record<string, (px: Px) => void> = {
     px.px(8, 9, PAL.moon.hi);
     px.rect(4, 3, 1, 6, PAL.timber.base);
     px.rect(11, 3, 1, 6, PAL.timber.base);
-    px.rect(4, 3, 8, 1, PAL.timber.light);
+    px.rect(4, 3, 8, 1, PAL.covenRoof.base);
   },
   distillery: px => {
-    px.ellipse(7, 10, 4, 3, PAL.gold.base);
-    px.ellipse(6, 9, 2, 1.5, PAL.gold.light);
-    px.rect(6, 4, 2, 5, PAL.gold.base);
-    px.rect(5, 2, 4, 2, PAL.gold.base);
-    px.rect(5, 2, 4, 1, PAL.gold.hi);
-    px.line(9, 6, 12, 8, PAL.gold.shadow);
+    px.ellipse(7, 10, 4, 3, PAL.copper.base);
+    px.ellipse(6, 9, 2, 1.5, PAL.copper.light);
+    px.rect(6, 4, 2, 5, PAL.copper.base);
+    px.rect(5, 2, 4, 2, PAL.copper.base);
+    px.rect(5, 2, 4, 1, PAL.copper.hi);
+    px.line(9, 6, 12, 8, PAL.copper.shadow);
     px.px(12, 9, PAL.moon.hi);
     px.px(12, 10, PAL.moon.base);
-    px.rect(3, 12, 9, 2, PAL.stone.shadow);
+    px.rect(3, 12, 9, 2, PAL.obsidian.shadow);
     px.ellipse(7, 13, 4, 1, PAL.moon.base);
     px.px(7, 13, PAL.moon.hi);
   }
@@ -259,6 +259,17 @@ export function drawIcons(scene: Phaser.Scene): void {
     px.ellipse(8, 9, 5, 2, PAL.gold.base);
     px.ellipse(8, 7, 4, 2, PAL.gold.light);
     px.ellipse(7, 6, 2, 1, PAL.gold.hi);
+  });
+  icon(scene, 'icon_wood', px => {
+    // Stacked split timber logs with warm bark and cut rings
+    px.rect(3, 9, 10, 4, PAL.timber.shadow);
+    px.rect(3, 9, 10, 2, PAL.timber.base);
+    px.rect(4, 5, 8, 4, PAL.timber.base);
+    px.rect(4, 5, 8, 1, PAL.timber.light);
+    px.ellipse(12, 11, 2, 2, PAL.wood.light);
+    px.px(12, 11, PAL.timber.deep);
+    px.ellipse(11, 7, 2, 2, PAL.wood.hi);
+    px.px(11, 7, PAL.timber.shadow);
   });
   icon(scene, 'icon_moon', px => {
     px.tri(8, 2, 13, 8, 8, 14, PAL.moon.base);

@@ -68,6 +68,43 @@ export class Px {
     }
   }
 
+  /** 1px alpha-blended pixel (ignored by outline when a < 0.9) */
+  pxa(x: number, y: number, color: number, a: number): void {
+    this.ctx.fillStyle = rgba(color, a);
+    this.ctx.fillRect(x, y, 1, 1);
+  }
+
+  /** polygon filled with a solid colour */
+  poly(pts: Array<[number, number]>, color: number): void {
+    if (pts.length < 3) return;
+    this.ctx.fillStyle = css(color);
+    this.ctx.beginPath();
+    this.ctx.moveTo(pts[0][0], pts[0][1]);
+    for (let i = 1; i < pts.length; i++) this.ctx.lineTo(pts[i][0], pts[i][1]);
+    this.ctx.closePath();
+    this.ctx.fill();
+  }
+
+  /** rect with 4-edge bevel: light top/left, shadow bottom/right, base interior */
+  bevelRect(x: number, y: number, w: number, h: number, r: Ramp): void {
+    this.rect(x, y, w, h, r.base);
+    this.rect(x, y, w, 1, r.light);
+    this.rect(x, y, 1, h, r.light);
+    this.rect(x, y + h - 1, w, 1, r.shadow);
+    this.rect(x + w - 1, y, 1, h, r.shadow);
+  }
+
+  /** soft radial glow halo (semi-transparent, ignored by outline) */
+  glow(cx: number, cy: number, radius: number, color: number, alpha = 0.35): void {
+    const grad = this.ctx.createRadialGradient(cx, cy, 0, cx, cy, radius);
+    grad.addColorStop(0, rgba(color, alpha));
+    grad.addColorStop(1, rgba(color, 0));
+    this.ctx.fillStyle = grad;
+    this.ctx.beginPath();
+    this.ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+    this.ctx.fill();
+  }
+
   /** checkerboard texture fill (sparingly: dither tone breaks) */
   dither(x: number, y: number, w: number, h: number, color: number): void {
     for (let j = y; j < y + h; j++) {
@@ -79,10 +116,32 @@ export class Px {
 
   /** soft elliptical contact shadow (semi-transparent: ignored by outline) */
   contact(cx: number, cy: number, rx: number, ry: number): void {
-    this.ctx.fillStyle = rgba(PAL.contact, 0.28);
+    this.ctx.fillStyle = rgba(PAL.contact, 0.32);
     this.ctx.beginPath();
     this.ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
     this.ctx.fill();
+  }
+
+  /** True transparent crescent moon (no opaque cutout blob behind it) */
+  crescent(cx: number, cy: number, rOuter: number, rInner: number, dx: number, dy: number, color: number, hi?: number): void {
+    const x0 = Math.floor(cx - rOuter), x1 = Math.ceil(cx + rOuter);
+    const y0 = Math.floor(cy - rOuter), y1 = Math.ceil(cy + rOuter);
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const dOut = Math.hypot(x - cx, y - cy);
+        const dIn = Math.hypot(x - (cx + dx), y - (cy + dy));
+        if (dOut <= rOuter && dIn > rInner) {
+          const lit = hi !== undefined && (x < cx && y < cy + 1);
+          this.px(x, y, lit ? hi : color);
+        }
+      }
+    }
+  }
+
+  /** horizontal alpha shadow strip under roofs/eaves (ignored by outline) */
+  shadeRect(x: number, y: number, w: number, h: number, alpha = 0.28): void {
+    this.ctx.fillStyle = rgba(PAL.contact, alpha);
+    this.ctx.fillRect(x, y, w, h);
   }
 
   /**
