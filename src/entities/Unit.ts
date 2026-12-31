@@ -312,10 +312,11 @@ export class Unit extends Entity {
             this.atkAnimTimer = 0.24;
             const dmg = st.damage;
             if (dmg <= 0) break; // healers strike only through abilities
-            if (this.def.tags.includes('ranged')) {
+            if (this.def.tags.includes('ranged') || st.range > 48) {
               world.spawnProjectile(this.x, this.y, t, dmg, this.team, this);
             } else {
-              t.takeDamage(Math.max(1, dmg - t.armorNow()), this);
+              const raw = this.def.tags.includes('siege') && t.kind === 'building' ? dmg * 2 : dmg;
+              t.takeDamage(Math.max(1, raw - t.armorNow()), this);
               world.host.spark(t.x, t.y);
               sfx.hit();
             }

@@ -107,9 +107,13 @@ export function unitStats(
     if (shade) {
       damage *= NIGHT_DAMAGE_MULT + nightDamage;
       speed *= NIGHT_SPEED_MULT + nightSpeed;
-    } else if (!def.nightVision) {
-      sight += nightSightFlat;
-      sight *= NIGHT_SIGHT_MULT;
+    } else {
+      // Non-night units still receive nightSpeed upgrades (e.g. Night Sprint for Coven melee)
+      if (nightSpeed !== 0) speed *= 1 + nightSpeed;
+      if (!def.nightVision) {
+        sight *= NIGHT_SIGHT_MULT;
+        sight += nightSightFlat;
+      }
     }
   }
   return { damage, speed, sight, range, cooldown, armor, maxHp: hp };

@@ -157,9 +157,9 @@ export class MenuScene extends Phaser.Scene {
       fontFamily: DISPLAY_FONT, fontSize: '16px', fontStyle: 'bold', color: UI_COLOR.moon
     }).setOrigin(0.5).setDepth(20002);
     this.add.text(VIEW_W / 2, stripY,
-      'Your Keeps distill moonstone in the dark — recruit Nightshades (night only), fast shades that\n' +
-      'see in the blackness and hit harder after dusk. But vision shrinks for everyone else…\n' +
-      'Raze every Night Coven building to win.', {
+      'Completed Keeps produce moonstone during the night — Ash Pact spends it on Warden Oath\n' +
+      'while the Night Coven fuels NightShades, Dreadbrutes and night rituals. Vision shrinks\n' +
+      'for everyone else after dusk. Destroy every enemy building and army to win.', {
       fontFamily: BODY_FONT, fontSize: '12px', color: UI_COLOR.body, align: 'center', lineSpacing: 5
     }).setOrigin(0.5).setDepth(20002);
   }

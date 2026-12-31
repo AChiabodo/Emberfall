@@ -57,14 +57,14 @@ export const UPGRADES: Record<string, UpgradeDef> = {
   },
   'moon-ritual': {
     id: 'moon-ritual', name: 'Moon Ritual', cardLabel: 'Ritual', faction: 'coven',
-    blurb: 'NightShades deal +20% extra damage at night.',
+    blurb: 'Adds +0.20x damage multiplier to NightShades at night.',
     cost: { gold: 120, wood: 20, moon: 20 }, researchTime: 8, researchedAt: ['moonshrine'],
     requires: [],
     effects: [{ target: { tags: ['night'] }, stat: 'nightDamage', op: 'add', value: 0.2 }]
   },
   'moon-ritual-2': {
     id: 'moon-ritual-2', name: 'Moon Ritual II', cardLabel: 'Ritual II', faction: 'coven',
-    blurb: 'NightShades deal +20% more damage and move 10% faster at night.',
+    blurb: 'Adds another +0.20x night damage and +10% night speed to NightShades.',
     cost: { gold: 180, wood: 30, moon: 30 }, researchTime: 10, researchedAt: ['moonshrine'],
     requires: ['moon-ritual'],
     effects: [

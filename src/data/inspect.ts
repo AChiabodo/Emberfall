@@ -63,6 +63,7 @@ const tiles = (px: number): string => `${(px / TILE).toFixed(1)} tiles`;
 
 /** unit rows; `live` (pipeline-resolved) wins over base def stats */
 export function unitFacts(def: UnitDef, live?: UnitStats): Fact[] {
+  const maxHp = Math.round(live?.maxHp ?? def.stats.hp);
   const damage = Math.round(live?.damage ?? def.stats.damage);
   const armor = live?.armor ?? def.stats.armor;
   const range = live?.range ?? def.stats.range;
@@ -70,7 +71,7 @@ export function unitFacts(def: UnitDef, live?: UnitStats): Fact[] {
   const speed = live?.speed ?? def.stats.speed;
   const sight = live?.sight ?? def.stats.sight;
   return [
-    { label: 'Damage', value: `${damage}` },
+    { label: 'HP / Dmg', value: `${maxHp} / ${damage}` },
     { label: 'Armor', value: `${armor}` },
     { label: 'Range', value: range <= TILE ? 'Melee' : tiles(range) },
     { label: 'Cooldown', value: `${cooldown.toFixed(1)}s` },
@@ -131,8 +132,10 @@ function targetLabel(e: Effect): string {
   const t = e.target;
   if (t.all) return 'all units';
   if (t.unitIds) return t.unitIds.map(contentName).join(', ');
-  if (t.factions) return `${t.factions.map(f => FACTION_LABEL[f] ?? f).join(' + ')} units`;
-  if (t.tags) return `all ${t.tags.join('/')} units`;
+  const parts: string[] = [];
+  if (t.factions) parts.push(t.factions.map(f => FACTION_LABEL[f] ?? f).join(' + '));
+  if (t.tags) parts.push(t.tags.join('/'));
+  if (parts.length > 0) return `${parts.join(' ')} units`;
   return 'all units';
 }
 

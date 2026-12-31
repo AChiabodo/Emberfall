@@ -47,7 +47,10 @@ export class Projectile {
     const step = 340 * dt;
     if (d <= step + 6) {
       if (this.target.alive) {
-        this.target.takeDamage(Math.max(1, this.damage - this.target.armorNow()), this.source);
+        const isSiege = this.source !== null && 'def' in this.source &&
+          (this.source as { def?: { tags?: string[] } }).def?.tags?.includes('siege');
+        const raw = isSiege && this.target.kind === 'building' ? this.damage * 2 : this.damage;
+        this.target.takeDamage(Math.max(1, raw - this.target.armorNow()), this.source);
       }
       world.host.spark(this.tx, this.ty, teamShot(this.team));
       this.destroy(world);

@@ -27,7 +27,7 @@ export const UNITS: Record<string, UnitDef> = {
     blurb: 'Sword-and-shield infantry. Tough front line for the Ash Pact.',
     role: 'Infantry', notes: 'Solid against melee raiders. Put them ahead of your archers.',
     cost: { gold: 120, wood: 15, moon: 0 }, trainTime: 8.5, producedAt: ['barracks'],
-    stats: stats(155, 64, 5, 13, 28, 1.0, 1),
+    stats: stats(175, 64, 5, 13, 28, 1.0, 2),
     tags: ['melee'], abilities: []
   },
   archer: {
@@ -43,7 +43,7 @@ export const UNITS: Record<string, UnitDef> = {
     blurb: 'Heavy knight in full plate. Slow, but very hard to kill.',
     role: 'Heavy infantry', notes: 'Shrugs off light hits. Weak to kiting and siege fire.',
     cost: { gold: 190, wood: 30, moon: 0 }, trainTime: 12, producedAt: ['barracks'],
-    stats: stats(250, 58, 5, 17, 28, 1.1, 3),
+    stats: stats(275, 58, 5, 17, 28, 1.1, 4),
     tags: ['melee', 'heavy'], abilities: [], requires: ['forge']
   },
   priest: {
@@ -67,7 +67,7 @@ export const UNITS: Record<string, UnitDef> = {
     blurb: 'Slow siege weapon that tears through buildings and towers.',
     role: 'Siege', notes: 'Massive building damage from long range. Needs guards around it.',
     cost: { gold: 160, wood: 95, moon: 0 }, trainTime: 15, producedAt: ['range'],
-    stats: stats(165, 44, 5, 40, 210, 2.5),
+    stats: stats(165, 44, 7, 40, 210, 2.5),
     tags: ['siege'], abilities: []
   },
   warden: {
@@ -91,8 +91,8 @@ export const UNITS: Record<string, UnitDef> = {
     id: 'nightshade', name: 'NightShade', faction: 'coven',
     blurb: 'Fast night assassin. Gains full vision, damage and speed after dusk.',
     role: 'Raider', notes: 'Recruitable only at night. Great for picking off workers and archers.',
-    cost: { gold: 80, wood: 10, moon: 15 }, trainTime: 6, producedAt: ['covenkeep', 'shadowhall'],
-    stats: stats(105, 106, 7, 18, 26, 0.7),
+    cost: { gold: 105, wood: 10, moon: 15 }, trainTime: 6.5, producedAt: ['covenkeep', 'shadowhall'],
+    stats: stats(105, 102, 7, 14, 26, 0.85),
     tags: ['melee', 'night'], abilities: [], nightVision: true, nightOnly: true
   },
   dreadbrute: {
@@ -100,7 +100,7 @@ export const UNITS: Record<string, UnitDef> = {
     blurb: 'Hulking melee brute with huge health and crushing attacks.',
     role: 'Heavy melee', notes: 'Costs plenty of moonstone. Kite it with archers instead of trading blows.',
     cost: { gold: 165, wood: 15, moon: 40 }, trainTime: 12.5, producedAt: ['moonshrine'],
-    stats: stats(360, 62, 5, 29, 30, 1.25, 1),
+    stats: stats(300, 62, 5, 24, 30, 1.25, 1),
     tags: ['melee', 'heavy'], abilities: []
   },
   moonmender: {

@@ -91,7 +91,7 @@ never when the code merely compiles.
 - **Missions are data**: a mission is a `MissionDef` file listed in `src/campaign/index.ts`. The
   runner subscribes to `World`'s typed event bus — do not add mission-specific branches to
   `World` or `GameScene`; extend the def or the trigger action set instead.
-- **Saves are versioned**: `SAVE_KEY` is `emberfall-save-v2` (string ids + seed deltas); campaign
+- **Saves are versioned**: `SAVE_KEY` is `emberfall-save-v4` (string ids + seed deltas); campaign
   progress uses `CAMPAIGN_KEY` (`emberfall-campaign-v1`). Both discard corrupt data with a toast.
   New sim fields must go into `SaveGame` and `validateSave`.
 - **HUD geometry lives in one table**: `HUD_LAYOUT` in `src/scenes/GameScene.ts` (mirrored by the

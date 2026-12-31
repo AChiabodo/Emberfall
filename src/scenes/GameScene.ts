@@ -1304,7 +1304,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.chipTooltip({ x0: 122, y0: 8, x1: 236, y1: 40 },
       { title: 'Wood', body: 'Chopped from trees and returned to your Keep. Used heavily by Ash Pact halls, Archers and Catapults.' });
     this.chipTooltip({ x0: 240, y0: 8, x1: 356, y1: 40 },
-      { title: 'Moonstone', body: 'Generated only at night by Keeps (twice as fast for Coven) and Moon Distilleries. Unlocks NightShades and night upgrades.' });
+      { title: 'Moonstone', body: 'Generated only at night by Keeps (twice as fast for Coven) and Moon Distilleries. Pays for Warden Oath, Coven night units and rituals.' });
     this.chipTooltip({ x0: 956, y0: 8, x1: 1084, y1: 40 },
       { title: 'Day / Night', body: 'Night cuts vision by 45% for most units. NightShades keep full sight and hit harder after dusk.' });
     helpBtn.on('pointerover', () => this.tooltip?.show({
@@ -1536,10 +1536,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.setHp(u.hp, u.maxHp);
     const status: string[] = [];
     if (u.isWorker) {
-      status.push(u.harvestPhase === 'mining' ? 'Mining gold'
-        : u.harvestPhase === 'toDrop' ? 'Hauling to drop-off'
-        : u.harvestPhase === 'toMine' ? 'Heading to gold' : 'Idle');
-      if (u.carry) status.push(`Carrying ${u.carry}g`);
+      const resLabel = u.carryKind === 'wood' ? 'wood' : 'gold';
+      status.push(u.harvestPhase === 'mining' ? (u.carryKind === 'wood' ? 'Chopping wood' : 'Mining gold')
+        : u.harvestPhase === 'toDrop' ? 'Hauling to Keep'
+        : u.harvestPhase === 'toMine' ? `Heading to ${resLabel}` : 'Idle');
+      if (u.carry) status.push(u.carryKind === 'wood' ? `Carrying ${u.carry} wood` : `Carrying ${u.carry}g`);
     }
     if (u.buff && u.buff.until > this.world.time) {
       const buffAb = u.def.abilities.map(a => abilityDef(a)).find(a => a.buff);
@@ -1988,31 +1989,26 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const rule = this.add.rectangle(VIEW_W / 2, VIEW_H / 2 - 236, 420, 2, PAL.uiGoldDim)
       .setScrollFactor(0).setDepth(20008);
     const body = this.add.text(VIEW_W / 2, VIEW_H / 2 - 224, [
-      'LEFT-DRAG  select units      LEFT-CLICK  select one',
-      'RIGHT-CLICK  move / attack / harvest gold (with a Worker selected)',
+      'LEFT-DRAG  select units        LEFT-CLICK  select one',
+      'RIGHT-CLICK  move / attack / mine gold / chop wood',
       'WASD / arrows / edges / middle-drag  scroll camera',
-      'Minimap click/drag  jump camera      H  close this panel',
-      'P / SPACE  quick pause      ESC  pause menu / cancel modes',
+      'Scroll wheel / + / - / 0  zoom        Minimap  jump camera',
+      'P / SPACE  quick pause      ESC  pause menu / cancel      H  close',
       '',
-      'BUILD:  select a Worker, then use the command card.',
-      '        Workers must stand at the site to raise it.',
-      'TRAIN:  select a building, then use the command card.',
+      'BUILD:  select a Worker, then pick a building card.',
+      '        Workers must stand beside the site to raise it.',
+      'TRAIN:  select a production building to train units or set Rally.',
       '',
-      'CASTERS:  Priests and Moonmenders mend wounded allies',
-      '        automatically; the Mend card casts manually.',
+      'CASTERS:  Priests and Moonmenders auto-heal nearby wounded allies.',
+      '        Use ability cards (Nova, Ember Lash, Night Shroud) in battle.',
       '',
-      'NIGHT:  completed Keeps distill moonstone while night lasts.',
-      'Nightshades (Keep, night only) see in the dark and hit',
-      'harder after dusk — but all other vision shrinks.',
-      'The enemy raids under cover of darkness. Keep torches',
-      'Watchtowers near your workers.',
+      'NIGHT & MOONSTONE:  completed Keeps produce moonstone at night',
+      '(2x faster for Coven). Moon Distilleries turn gold into moonstone.',
+      'Moon Wells heal nearby Coven units at night.',
+      'Night shrinks vision for most units — keep Watchtowers near workers.',
       '',
-      'VETERANCY:  combat units gain XP from kills and rank up —',
-      'Veteran, Elite, Legendary — pips above the health bar and',
-      'a modest damage/health bonus each. Workers never rank.',
-      'Heroes level on the same curve.',
-      '',
-      'WIN:  raze every opposing team\'s buildings and workers.'
+      'VETERANCY:  combat units earn XP from kills and gain bonus stats.',
+      'WIN:  destroy all opposing buildings and units.'
     ].join('\n'), {
       fontFamily: BODY_FONT, fontSize: '14px', color: UI_COLOR.ink, lineSpacing: 7, align: 'center'
     }).setOrigin(0.5, 0).setScrollFactor(0).setDepth(20008);

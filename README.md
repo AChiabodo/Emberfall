@@ -18,7 +18,7 @@ a **dynamic day/night cycle** and a second resource — **moonstone** — that o
     and Dreadbrutes bring dusk power spikes).
 - **The AI plays the same rules** — it runs a real economy, build order, research, production,
   defence and night raids (see *AI commanders* below).
-- **Hero + ability**: each side can field one Warden with *Twilight Nova* — a targeted AoE burst.
+- **Hero + ability**: Ash Pact fields the Warden (*Twilight Nova*); Night Coven fields the Hexmother (*Night Shroud*).
   Every ability declares its **cast range** and effect **radius** as data in `src/data/abilities.ts`;
   a cast beyond the cast range fails and never burns the cooldown. The reticle shows both rings.
 
@@ -64,7 +64,7 @@ by roster, tech buildings and night economics (mirrored WC2 stat parity — flav
 | tech | `forge` (steel upgrades only) · `sanctum` (priest, embercaller) | — |
 | defence | `tower` → tier-up `ballistatower` | `thornspire` |
 | utility | — | `moonwell` (night-only heal aura) |
-| night refinery | — | `distillery` (Moon Distillery: 40 gold → 10 moonstone / 18 s at night) |
+| night refinery | — | `distillery` (Moon Distillery: 30 gold → 15 moonstone / 12 s at night) |
 | hero | `warden` (Twilight Nova) | `hexmother` (Night Shroud) |
 | techs | iron edges/mail tiers, dawn torches, warden oath | night sprint, moon ritual tiers, moon tithe |
 
@@ -209,7 +209,7 @@ src/
   textures.ts          procedural sprite/terrain generation
   art/                 palette, pixel kit, unit/building/icon drawers, UI skin
   ui/                  hover-tooltip surface
-  save.ts              save schema v2 + validation
+  save.ts              save schema v4 + validation
   utils/               rng, synthesized audio
   world/               TileMap (gen + corridors), A* pathfinding, fog, day/night, World sim
   entities/            Entity, Unit (state machine), Building, Projectile
