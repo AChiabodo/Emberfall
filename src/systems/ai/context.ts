@@ -64,8 +64,10 @@ export function createContext(world: World, team: Team, config: AIConfig): AICon
   const waveCooldown = (): number => difficulty.waveCooldown * behaviour.waveCooldownMul;
 
   const assignBuilders = (site: Building): void => {
+    const otherSites = sites().filter(o => o !== site);
     const ws = world.units
-      .filter(u => u.alive && u.team === team && u.isWorker && u.state !== 'attack')
+      .filter(u => u.alive && u.team === team && u.isWorker && u.state !== 'attack' &&
+        !otherSites.some(o => Math.hypot(u.x - o.x, u.y - o.y) < AI_TUNING.workerSiteRadius))
       .sort((a, c) =>
         Math.hypot(a.x - site.x, a.y - site.y) - Math.hypot(c.x - site.x, c.y - site.y))
       .slice(0, AI_TUNING.buildersPerSite);

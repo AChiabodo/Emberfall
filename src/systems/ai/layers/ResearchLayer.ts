@@ -13,12 +13,12 @@ export class ResearchLayer implements AILayer {
   update(ctx: AIContext): void {
     for (const upId of ctx.profile.researchOrder) {
       if (ctx.world.hasUpgrade(ctx.team, upId)) continue;
-      const host = ctx.completed().find(b => b.def.researches.includes(upId));
+      const host = ctx.completed().find(b => b.def.researches.includes(upId) && !b.research);
       if (!host) continue;
       const def = upgradeDef(upId);
       if (!ctx.canAfford(def.cost, ctx.difficulty.techGoldReserve, ctx.difficulty.moonReserve)) continue;
       ctx.world.startResearch(host, upId);
-      break; // one research at a time
+      break; // one research started per tick
     }
   }
 }

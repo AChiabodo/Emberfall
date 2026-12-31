@@ -58,8 +58,13 @@ export class MilitaryLayer implements AILayer {
     const len = Math.hypot(dx, dy) || 1;
     const rx = anchor.x + (dx / len) * AI_TUNING.rallyDistance;
     const ry = anchor.y + (dy / len) * AI_TUNING.rallyDistance;
+    const liveIds = new Set(mil.map(u => u.id));
+    for (const id of ctx.memory.lastGather.keys()) {
+      if (!liveIds.has(id)) ctx.memory.lastGather.delete(id);
+    }
     for (const u of mil) {
       if (u.def.tags.includes('support') || u.state !== 'idle') continue;
+      if (dist(u, { x: rx, y: ry }) <= 48) continue;
       const last = ctx.memory.lastGather.get(u.id) ?? -Infinity;
       if (t - last < AI_TUNING.gatherOrderInterval) continue;
       ctx.memory.lastGather.set(u.id, t);
@@ -76,14 +81,19 @@ export class MilitaryLayer implements AILayer {
     ctx.memory.lastWaveAt = t;
   }
 
-  /** a beaten army walks home and waits before waving again */
+  /** a beaten army away from home walks back and waits before waving again */
   private retreatOrRegroup(ctx: AIContext, mil: Unit[], anchor: { x: number; y: number }, t: number): void {
-    const combat = mil.filter(u =>
-      !u.def.tags.includes('support') && (u.state === 'attack' || u.state === 'attackmove'));
-    if (combat.length === 0) return;
-    const avg = combat.reduce((s, u) => s + u.hp / u.maxHp, 0) / combat.length;
+    if (ctx.memory.lastDefenceAt === t) return;
+    const away = mil.filter(u =>
+      !u.def.tags.includes('support') &&
+      (u.state === 'attack' || u.state === 'attackmove') &&
+      dist(u, anchor) > ctx.behaviour.defenceRadius);
+    if (away.length === 0) return;
+    const avg = away.reduce((s, u) => s + u.hp / u.maxHp, 0) / away.length;
     if (avg < ctx.behaviour.retreatHpFrac) {
-      ctx.world.commandMove(mil, anchor.x, anchor.y);
+      const trailingSupport = mil.filter(u =>
+        u.def.tags.includes('support') && dist(u, anchor) > ctx.behaviour.defenceRadius);
+      ctx.world.commandMove([...away, ...trailingSupport], anchor.x, anchor.y);
       ctx.memory.regroupUntil = t + ctx.behaviour.retreatRegroup;
     }
   }
@@ -91,7 +101,7 @@ export class MilitaryLayer implements AILayer {
   /** aggressive style: peel a squad off to hunt harvesters */
   private harass(ctx: AIContext, mil: Unit[], anchor: { x: number; y: number }, t: number): void {
     const size = ctx.behaviour.harassSquadSize;
-    if (size <= 0 || t < ctx.waveGateAt() ||
+    if (size <= 0 || t < ctx.waveGateAt() || t < ctx.memory.regroupUntil ||
       t - ctx.memory.lastHarassAt < ctx.behaviour.harassCooldown ||
       mil.length < ctx.wavePop() + size) return;
     // never peel support casters off as raiders

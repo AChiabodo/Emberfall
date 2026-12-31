@@ -102,7 +102,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     thinkInterval: 1.2, workerCap: 10, workerTargetScale: 1.0,
     buildTimeScale: 1.0, buildReserveScale: 1.0,
     armyCapBase: 5, armyCapPerMin: 2.0, armyCapMax: 14,
-    wavePop: 2, waveCooldown: 32, firstWaveDelay: 85,
+    wavePop: 3, waveCooldown: 32, firstWaveDelay: 85,
     incomeMul: 1, moonReserve: 25, techGoldReserve: 180
   },
   hard: {
@@ -111,7 +111,7 @@ export const AI_DIFFICULTIES: Record<AIDifficulty, DifficultyProfile> = {
     thinkInterval: 0.8, workerCap: 12, workerTargetScale: 1.15,
     buildTimeScale: 0.75, buildReserveScale: 0.85,
     armyCapBase: 7, armyCapPerMin: 2.8, armyCapMax: 20,
-    wavePop: 2, waveCooldown: 20, firstWaveDelay: 50,
+    wavePop: 4, waveCooldown: 20, firstWaveDelay: 50,
     incomeMul: 1.15, moonReserve: 35, techGoldReserve: 120
   }
 };

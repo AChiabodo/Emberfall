@@ -36,7 +36,7 @@ export class ProductionLayer implements AILayer {
 
     // --- hero: past heroAfter, none owned/queued, past the hero reserve ---
     const heroId = ctx.profile.heroUnit;
-    if (heroId) {
+    if (heroId && (!w.rules.units || w.rules.units.includes(heroId))) {
       const heroDef = unitDef(heroId);
       if (t > ctx.profile.heroAfter &&
         w.countUnits(ctx.team, heroId) + queuedOf(heroId) === 0 &&
@@ -48,7 +48,7 @@ export class ProductionLayer implements AILayer {
 
     // --- night raid: keep raidCount (x behaviour weight) shades in reserve ---
     const raidId = ctx.profile.raidUnit;
-    if (raidId && w.dayNight.isNight) {
+    if (raidId && w.dayNight.isNight && (!w.rules.units || w.rules.units.includes(raidId))) {
       const raidDef = unitDef(raidId);
       const want = Math.max(1, Math.round(ctx.profile.raidCount * ctx.behaviour.raidWeightMul));
       if (w.countUnits(ctx.team, raidId) + queuedOf(raidId) < want &&
@@ -60,10 +60,15 @@ export class ProductionLayer implements AILayer {
     }
   }
 
-  /** weighted-random mix entry this faction can currently afford and train */
+  /**
+   * Weighted-random mix entry from all unlocked trainable units. Saving for
+   * an expensive roll prevents cheap units from starving siege/elite units;
+   * a tiny army (<2) falls back to anything affordable right now.
+   */
   private pickArmyUnit(ctx: AIContext, completed: Building[]): string | null {
     const night = ctx.world.dayNight.isNight;
-    const pool = new Set<string>();
+    const unlocked = new Set<string>();
+    const affordable = new Set<string>();
     for (const b of completed) {
       for (const id of b.def.trains) {
         const d = unitDef(id);
@@ -71,11 +76,12 @@ export class ProductionLayer implements AILayer {
         if (d.nightOnly && !night) continue;
         if (d.requires?.some(r => !ctx.world.requirementMet(ctx.team, r))) continue;
         if (ctx.world.rules.units && !ctx.world.rules.units.includes(id)) continue;
-        if (!ctx.canAfford(d.cost)) continue; // moon counts as army money
-        pool.add(id);
+        unlocked.add(id);
+        if (ctx.canAfford(d.cost)) affordable.add(id); // moon counts as army money
       }
     }
-    if (pool.size === 0) return null;
+    if (affordable.size === 0) return null;
+    const pool = ctx.military().length >= 2 ? unlocked : affordable;
     const matchOf = (entryId: string): string | undefined => {
       for (const id of pool) {
         if (id === entryId || unitDef(id).tags.includes(entryId)) return id;
@@ -89,10 +95,11 @@ export class ProductionLayer implements AILayer {
     for (const e of entries) total += e.weight;
     if (total <= 0) return null;
     let roll = ctx.rng() * total;
+    let picked = entries[entries.length - 1].id as string;
     for (const e of entries) {
       roll -= e.weight;
-      if (roll <= 0) return e.id as string;
+      if (roll <= 0) { picked = e.id as string; break; }
     }
-    return entries[entries.length - 1].id as string;
+    return affordable.has(picked) ? picked : null;
   }
 }

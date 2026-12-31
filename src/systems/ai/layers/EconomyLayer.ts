@@ -36,10 +36,14 @@ export class EconomyLayer implements AILayer {
       if (mine) w.commandHarvest([wk], mine.x, mine.y);
     }
 
-    // --- re-dispatch builders onto stalled sites so nothing freezes ---
+    // --- re-dispatch builders onto stalled sites unless workers are already marching there ---
+    const workers = ctx.workers();
     for (const s of sites) {
       if (s.buildersHere > 0) continue;
-      ctx.assignBuilders(s);
+      const enRoute = workers.some(wk =>
+        wk.state === 'move' && wk.moveTarget !== null &&
+        Math.hypot(wk.moveTarget.x - s.x, wk.moveTarget.y - s.y) < AI_TUNING.workerSiteRadius);
+      if (!enRoute) ctx.assignBuilders(s);
     }
   }
 }
