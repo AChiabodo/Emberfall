@@ -163,6 +163,7 @@ export class Unit extends Entity {
     }
     this.carryKind = tile === Tile.Tree ? 'wood' : 'gold';
     this.mineTile = { x: tx, y: ty };
+    this.failedRepaths = 0;
     this.state = 'harvest';
     this.harvestPhase = 'toMine';
     this.target = null;
@@ -317,26 +318,32 @@ export class Unit extends Entity {
     this.updateAnim();
   }
 
-  /** Drive idle/walk1/walk2/atk sprite frames cleanly with zero object allocations. */
+  /** Drive idle/walk1/walk2/atk sprite frames cleanly; gait cadence scales with unit speed. */
   private updateAnim(): void {
     const base = `unit_${this.typeId}_${this.team}`;
     let key = base;
+    let rot = 0;
     if (this.atkAnimTimer > 0) {
       key = `${base}_atk`;
+      rot = this.sprite.flipX ? -0.06 : 0.06;
     } else if (this.state === 'harvest' && this.harvestPhase === 'mining') {
-      // Rhythmic mining / chopping swing
-      key = Math.floor(this.animTimer * 4.5) % 2 === 0 ? `${base}_atk` : base;
+      const swing = Math.floor(this.animTimer * 4.5) % 2 === 0;
+      key = swing ? `${base}_atk` : base;
+      rot = swing ? (this.sprite.flipX ? -0.07 : 0.07) : 0;
     } else if (this.movedThisTick) {
-      const idx = Math.floor(this.animTimer * 7.5) % 2;
+      // Match stride frequency to actual speed so fast NightShades dart and Catapults lumber
+      const freq = Math.max(4.5, Math.min(11, this.speedNow() / 9.5));
+      const idx = Math.floor(this.animTimer * freq) % 2;
       key = idx === 0 ? `${base}_w1` : `${base}_w2`;
+      rot = (idx === 0 ? -0.035 : 0.035) * (this.sprite.flipX ? -1 : 1);
     }
     if (key !== this.lastTexKey) {
       this.lastTexKey = key;
       this.sprite.setTexture(key);
     }
-    // Gentle living breath bob when idle
+    this.sprite.setRotation(rot);
     if (!this.movedThisTick && this.atkAnimTimer <= 0 && this.harvestPhase !== 'mining') {
-      const bob = Math.sin(this.animTimer * 3.1 + this.id * 1.7) * 0.03;
+      const bob = Math.sin(this.animTimer * 3.1 + this.id * 1.7) * 0.025;
       this.sprite.setScale(1 - bob * 0.5, 1 + bob);
     } else {
       this.sprite.setScale(1, 1);
@@ -389,22 +396,31 @@ export class Unit extends Entity {
         }
         const mx = (this.mineTile.x + 0.5) * TILE;
         const my = (this.mineTile.y + 0.5) * TILE;
-        // distance-first arrival: in a crowd the separation push exceeds the
-        // move step, so the last waypoint may never be consumed — do not gate
-        // on path exhaustion
-        // Trees are impassable so workers stand right beside them (<= 1.45 tiles)
-        const reach = this.carryKind === 'wood' ? TILE * 1.45 : TILE;
-        if (Phaser.Math.Distance.Between(this.x, this.y, mx, my) <= reach) {
+        // Distance-first arrival: trees are impassable so ALL 8 adjacent tiles
+        // (including diagonals at sqrt(2)*TILE ≈ 45.2px) must comfortably reach.
+        const adjTree = this.carryKind === 'wood' &&
+          Math.abs(this.tileX - this.mineTile.x) <= 1 &&
+          Math.abs(this.tileY - this.mineTile.y) <= 1;
+        const reach = this.carryKind === 'wood' ? TILE * 1.65 : TILE * 1.05;
+        if (adjTree || Phaser.Math.Distance.Between(this.x, this.y, mx, my) <= reach) {
           this.path.length = 0;
           this.harvestPhase = 'mining';
           this.harvestTimer = 0;
+          this.failedRepaths = 0;
+          this.sprite.setFlipX(mx < this.x);
           break;
         }
         if (this.path.length === 0) {
-          this.setPathTo(world, mx, my);
-          if (this.path.length === 0) {
-            this.state = 'idle';
-            this.harvestPhase = 'idle';
+          const ok = this.setPathTo(world, mx, my);
+          if (!ok) {
+            this.failedRepaths++;
+            if (this.failedRepaths >= 3) {
+              this.state = 'idle';
+              this.harvestPhase = 'idle';
+              this.mineTile = null;
+            }
+          } else {
+            this.failedRepaths = 0;
           }
         } else {
           this.followPath(dt);
@@ -421,8 +437,7 @@ export class Unit extends Entity {
           const drop = world.nearestDropoff(this);
           if (drop) {
             this.setPathTo(world, drop.x, drop.y);
-            if (this.path.length === 0) {
-              // drop-off unreachable right now — wait here
+            if (this.path.length === 0 && !this.nearDropoff(drop, TILE * 1.5)) {
               this.state = 'idle';
               this.harvestPhase = 'idle';
             }
@@ -441,17 +456,17 @@ export class Unit extends Entity {
           this.harvestPhase = 'idle';
           break;
         }
-        // measure to the building's footprint edge, not its center —
-        // a 3x3 keep's nearest walkable tile is ~90px from center
-        const half = drop.def.size * TILE / 2;
-        const dx = Math.max(Math.abs(this.x - drop.x) - half, 0);
-        const dy = Math.max(Math.abs(this.y - drop.y) - half, 0);
-        if (Math.hypot(dx, dy) <= TILE * 1.5) {
+        // Walk tightly up to the Keep's wall (<= 0.65 tile), with a crowd fallback
+        // (<= 1.4 tile) only when the path is already exhausted.
+        const close = this.nearDropoff(drop, TILE * 0.65);
+        const crowdDone = this.path.length === 0 && this.nearDropoff(drop, TILE * 1.4);
+        if (close || crowdDone) {
           this.path.length = 0;
           world.deposit(this);
           this.carry = 0;
           if (this.mineTile) {
             this.harvestPhase = 'toMine';
+            this.failedRepaths = 0;
             this.setPathTo(world, (this.mineTile.x + 0.5) * TILE, (this.mineTile.y + 0.5) * TILE);
           } else {
             this.state = 'idle';
@@ -475,5 +490,12 @@ export class Unit extends Entity {
         this.state = 'idle';
         break;
     }
+  }
+
+  private nearDropoff(drop: { x: number; y: number; def: { size: number } }, margin: number): boolean {
+    const half = (drop.def.size * TILE) / 2;
+    const dx = Math.max(Math.abs(this.x - drop.x) - half, 0);
+    const dy = Math.max(Math.abs(this.y - drop.y) - half, 0);
+    return Math.hypot(dx, dy) <= margin;
   }
 }

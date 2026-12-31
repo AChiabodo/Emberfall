@@ -244,7 +244,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (this.ai) this.aiConfig = { difficulty: this.ai.difficulty.id, behaviour: this.ai.behaviour.id };
 
     this.cam = this.cameras.main;
-    this.cam.setBounds(0, 0, WORLD_W, WORLD_H);
+    // Do NOT call cam.setBounds() — Phaser's built-in bounds clamp scrollX/scrollY
+    // at zoom=1 space and violently snaps the view when zooming near map edges.
+    // clampCameraCenter() handles exact zoom-aware bounds instead.
     this.cam.setZoom(1);
     // Dedicated HUD camera fixed at zoom=1 so zooming the world never scales HUD/tooltips
     this.hudCam = this.cameras.add(0, 0, VIEW_W, VIEW_H);
@@ -253,7 +255,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (this.mission) this.setupMission(this.mission, !!data?.save);
     if (data?.save) this.applySave(data.save);
     const keep = this.world.playerKeep;
-    if (keep && !data?.save) this.cam.centerOn(keep.x, keep.y);
+    if (keep && !data?.save) {
+      const clamped = this.clampCameraCenter(keep.x, keep.y, this.zoomLevel);
+      this.cam.scrollX = clamped.cx - VIEW_W / 2;
+      this.cam.scrollY = clamped.cy - VIEW_H / 2;
+    }
 
     // soft fog: low-res canvas upscaled with linear filtering => smooth edges
     if (this.textures.exists('fog')) this.textures.remove('fog');
@@ -323,22 +329,57 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
   }
 
-  /** Convert screen pointer coords to world coords safely at any zoom level. */
+  /**
+   * Exact analytical screen→world transform (never reads Phaser's cached
+   * cam.matrix, which is only refreshed during preRender and goes stale
+   * right after zoom/scroll mutations).
+   */
   private toWorld(p: { x: number; y: number }): { x: number; y: number } {
-    const wp = this.cam.getWorldPoint(p.x, p.y);
-    return { x: wp.x, y: wp.y };
+    const z = this.zoomLevel;
+    const cx = this.cam.scrollX + VIEW_W / 2;
+    const cy = this.cam.scrollY + VIEW_H / 2;
+    return {
+      x: cx + (p.x - VIEW_W / 2) / z,
+      y: cy + (p.y - VIEW_H / 2) / z
+    };
+  }
+
+  /** Keep the world coordinates safely clamped inside map bounds at the current zoom. */
+  private clampCameraCenter(cx: number, cy: number, z: number): { cx: number; cy: number } {
+    const halfW = VIEW_W / (2 * z);
+    const halfH = VIEW_H / (2 * z);
+    const minCx = Math.min(WORLD_W / 2, halfW);
+    const maxCx = Math.max(WORLD_W / 2, WORLD_W - halfW);
+    const minCy = Math.min(WORLD_H / 2, halfH);
+    const maxCy = Math.max(WORLD_H / 2, WORLD_H - halfH);
+    return {
+      cx: Phaser.Math.Clamp(cx, minCx, maxCx),
+      cy: Phaser.Math.Clamp(cy, minCy, maxCy)
+    };
   }
 
   private setZoomTarget(next: number, focusScreenX = VIEW_W / 2, focusScreenY = VIEW_H / 2): void {
-    const before = this.cam.getWorldPoint(focusScreenX, focusScreenY);
-    this.targetZoom = Phaser.Math.Clamp(next, 0.6, 2.0);
-    // Apply immediately when wheeling/pressing keys for crisp cursor-anchored zoom
-    this.zoomLevel = this.targetZoom;
-    this.cam.setZoom(this.zoomLevel);
-    const after = this.cam.getWorldPoint(focusScreenX, focusScreenY);
-    this.cam.scrollX += before.x - after.x;
-    this.cam.scrollY += before.y - after.y;
-    this.zoomText?.setText(`${Math.round(this.zoomLevel * 100)}%`);
+    const minZoom = Math.max(0.65, VIEW_W / WORLD_W, VIEW_H / WORLD_H);
+    const oldZ = this.zoomLevel;
+    const newZ = Phaser.Math.Clamp(next, minZoom, 2.0);
+    if (Math.abs(newZ - oldZ) < 0.0001) return;
+
+    // Anchor zoom analytically around the world point directly under (focusScreenX, focusScreenY)
+    const oldCx = this.cam.scrollX + VIEW_W / 2;
+    const oldCy = this.cam.scrollY + VIEW_H / 2;
+    const anchorX = oldCx + (focusScreenX - VIEW_W / 2) / oldZ;
+    const anchorY = oldCy + (focusScreenY - VIEW_H / 2) / oldZ;
+
+    const rawCx = anchorX - (focusScreenX - VIEW_W / 2) / newZ;
+    const rawCy = anchorY - (focusScreenY - VIEW_H / 2) / newZ;
+    const clamped = this.clampCameraCenter(rawCx, rawCy, newZ);
+
+    this.zoomLevel = newZ;
+    this.targetZoom = newZ;
+    this.cam.setZoom(newZ);
+    this.cam.scrollX = clamped.cx - VIEW_W / 2;
+    this.cam.scrollY = clamped.cy - VIEW_H / 2;
+    this.zoomText?.setText(`${Math.round(newZ * 100)}%`);
   }
 
   private onWheel(
@@ -407,8 +448,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
     if (vx !== 0 || vy !== 0) {
       const sp = (640 / this.zoomLevel) * dt;
-      this.cam.scrollX += vx * sp;
-      this.cam.scrollY += vy * sp;
+      const clamped = this.clampCameraCenter(
+        this.cam.scrollX + VIEW_W / 2 + vx * sp,
+        this.cam.scrollY + VIEW_H / 2 + vy * sp,
+        this.zoomLevel
+      );
+      this.cam.scrollX = clamped.cx - VIEW_W / 2;
+      this.cam.scrollY = clamped.cy - VIEW_H / 2;
     }
   }
 
@@ -477,8 +523,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
     if (this.camPan) {
-      this.cam.scrollX = this.panScroll.x - (pointer.x - this.panStart.x) / this.zoomLevel;
-      this.cam.scrollY = this.panScroll.y - (pointer.y - this.panStart.y) / this.zoomLevel;
+      const clamped = this.clampCameraCenter(
+        this.panScroll.x + VIEW_W / 2 - (pointer.x - this.panStart.x) / this.zoomLevel,
+        this.panScroll.y + VIEW_H / 2 - (pointer.y - this.panStart.y) / this.zoomLevel,
+        this.zoomLevel
+      );
+      this.cam.scrollX = clamped.cx - VIEW_W / 2;
+      this.cam.scrollY = clamped.cy - VIEW_H / 2;
       return;
     }
     if (!this.dragging) return;
@@ -945,6 +996,19 @@ export class GameScene extends Phaser.Scene implements WorldHost {
         drawBar(e.x, e.y + yOff, w, pct, color);
       }
 
+      if (e instanceof Unit && e.carry > 0 && e.team === Team.Player) {
+        // Show carried resource bundle right beside the worker (gold nugget vs timber log)
+        const dir = e.sprite.flipX ? -1 : 1;
+        const cx = e.x + dir * 9;
+        const cy = e.y - 2;
+        g.fillStyle(PAL.outline, 0.95);
+        g.fillRect(cx - 4, cy - 3, 8, 6);
+        g.fillStyle(e.carryKind === 'wood' ? PAL.wood.base : PAL.gold.base, 1);
+        g.fillRect(cx - 3, cy - 2, 6, 4);
+        g.fillStyle(e.carryKind === 'wood' ? PAL.wood.hi : PAL.gold.hi, 1);
+        g.fillRect(cx - 3, cy - 2, 4, 2);
+      }
+
       if (isBuilding) {
         const b = e;
         if (b.underConstruction) {
@@ -1197,7 +1261,13 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const lx = pointer.x - mm.x0;
     const ly = pointer.y - mm.y0;
     if (lx < 0 || ly < 0 || lx > MINIMAP_SIZE || ly > MINIMAP_SIZE) return;
-    this.cam.centerOn((lx / MINIMAP_SIZE) * WORLD_W, (ly / MINIMAP_SIZE) * WORLD_H);
+    const clamped = this.clampCameraCenter(
+      (lx / MINIMAP_SIZE) * WORLD_W,
+      (ly / MINIMAP_SIZE) * WORLD_H,
+      this.zoomLevel
+    );
+    this.cam.scrollX = clamped.cx - VIEW_W / 2;
+    this.cam.scrollY = clamped.cy - VIEW_H / 2;
   }
 
   private updateHUD(dt: number): void {
