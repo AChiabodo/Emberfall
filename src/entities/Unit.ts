@@ -40,6 +40,11 @@ export class Unit extends Entity {
   repathTimer = 0;
   /** consecutive failed mine re-paths; two in a row drop the unreachable mine */
   failedRepaths = 0;
+  /** animation state (walk cycle, attack swing flash, idle breath) */
+  private animTimer = 0;
+  private atkAnimTimer = 0;
+  private lastTexKey = '';
+  private movedThisTick = false;
 
   constructor(world: World, typeId: string, team: Team, x: number, y: number) {
     super(world, team);
@@ -181,9 +186,12 @@ export class Unit extends Entity {
   update(dt: number): void {
     if (!this.alive) return;
     const world = this.world;
+    this.movedThisTick = false;
+    this.animTimer += dt;
     this.cooldownTimer -= dt;
     this.acquireTimer -= dt;
     this.repathTimer -= dt;
+    if (this.atkAnimTimer > 0) this.atkAnimTimer -= dt;
     for (const k of Object.keys(this.abilityCooldowns)) {
       if (this.abilityCooldowns[k] > 0) this.abilityCooldowns[k] -= dt;
     }
@@ -280,6 +288,7 @@ export class Unit extends Entity {
           this.sprite.setFlipX(t.x < this.x);
           if (this.cooldownTimer <= 0) {
             this.cooldownTimer = st.cooldown;
+            this.atkAnimTimer = 0.24;
             const dmg = st.damage;
             if (dmg <= 0) break; // healers strike only through abilities
             if (this.def.tags.includes('ranged')) {
@@ -305,31 +314,68 @@ export class Unit extends Entity {
         break;
       }
     }
+    this.updateAnim();
   }
 
+  /** Drive idle/walk1/walk2/atk sprite frames cleanly with zero object allocations. */
+  private updateAnim(): void {
+    const base = `unit_${this.typeId}_${this.team}`;
+    let key = base;
+    if (this.atkAnimTimer > 0) {
+      key = `${base}_atk`;
+    } else if (this.state === 'harvest' && this.harvestPhase === 'mining') {
+      // Rhythmic mining / chopping swing
+      key = Math.floor(this.animTimer * 4.5) % 2 === 0 ? `${base}_atk` : base;
+    } else if (this.movedThisTick) {
+      const idx = Math.floor(this.animTimer * 7.5) % 2;
+      key = idx === 0 ? `${base}_w1` : `${base}_w2`;
+    }
+    if (key !== this.lastTexKey) {
+      this.lastTexKey = key;
+      this.sprite.setTexture(key);
+    }
+    // Gentle living breath bob when idle
+    if (!this.movedThisTick && this.atkAnimTimer <= 0 && this.harvestPhase !== 'mining') {
+      const bob = Math.sin(this.animTimer * 3.1 + this.id * 1.7) * 0.03;
+      this.sprite.setScale(1 - bob * 0.5, 1 + bob);
+    } else {
+      this.sprite.setScale(1, 1);
+    }
+  }
+
+  /**
+   * Smooth waypoint follower: consumes remaining movement budget continuously
+   * around corners instead of snapping/teleporting to waypoints from 12px away.
+   */
   private followPath(dt: number): boolean {
     if (this.path.length === 0) return false;
-    const wp = this.path[0];
-    const dx = wp.x - this.x;
-    const dy = wp.y - this.y;
-    const d = Math.hypot(dx, dy);
-    const step = this.speedNow() * dt;
-    // forgiving consumption: in crowds the separation push can exceed the move
-    // step, so consume a waypoint within a small radius instead of requiring
-    // exact arrival (else units deadlock orbiting their goal). Intermediate
-    // waypoints use the same generous radius: two units funnelled through one
-    // chokepoint tile orbit it forever at a 4px radius.
-    const reach = Math.max(step, this.path.length === 1 ? 10 : 12);
-    if (d <= reach) {
-      this.x = wp.x;
-      this.y = wp.y;
-      this.path.shift();
-      return this.path.length > 0;
+    let remain = this.speedNow() * dt;
+    while (remain > 0 && this.path.length > 0) {
+      const wp = this.path[0];
+      const dx = wp.x - this.x;
+      const dy = wp.y - this.y;
+      const d = Math.hypot(dx, dy);
+      if (d <= 0.001) {
+        this.path.shift();
+        continue;
+      }
+      if (Math.abs(dx) > 0.25) this.sprite.setFlipX(dx < 0);
+      if (d <= remain) {
+        this.x = wp.x;
+        this.y = wp.y;
+        remain -= d;
+        this.path.shift();
+        this.movedThisTick = true;
+      } else {
+        this.x += (dx / d) * remain;
+        this.y += (dy / d) * remain;
+        this.movedThisTick = true;
+        // Consume final waypoint softly only once genuinely close (4px), never teleport
+        if (this.path.length === 1 && d - remain <= 4) this.path.shift();
+        remain = 0;
+      }
     }
-    this.x += (dx / d) * step;
-    this.y += (dy / d) * step;
-    this.sprite.setFlipX(dx < 0);
-    return true;
+    return this.path.length > 0;
   }
 
   private updateHarvest(dt: number): void {

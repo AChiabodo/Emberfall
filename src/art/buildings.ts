@@ -1,516 +1,587 @@
 // ============================================================
-// Building sprites, 3/4 top-down classic WC2 pixel art authored
-// at native 32px/tile (baked 1:1 from artSize * 2).
-// Ash Pact: warm limestone masonry, slate shingles, ember light,
-// heraldic gold trim. Night Coven: obsidian/violet-slate gothic
-// spires, crescent finials, glowing moon-cyan runes & braziers.
+// Building sprites — true 3/4 oblique classic RTS pixel art
+// authored at native 32px/tile (baked 1:1 from artSize * 2).
+// Every building uses crisp integer-pixel rasterization (zero
+// anti-aliasing blur), visible front + shaded side depth planes,
+// overhanging hipped/gabled roofs casting shadows onto walls,
+// cobblestone/dirt ground skirts, and handcrafted base props.
 // ============================================================
 import { Px } from './pixel';
 import { PAL, teamRamp, teamTrim, type Ramp } from './palette';
 import { hash2 } from '../utils/rng';
 
-/** Staggered stone masonry with weathered variation, quoins & mortar joints */
-function masonryWall(px: Px, x: number, y: number, w: number, h: number, r: Ramp, salt = 1): void {
-  px.rect(x, y, w, h, r.base);
+/** Grounding courtyard apron beneath buildings (dirt + cobbles + soft shadow) */
+function apron(px: Px, cx: number, cy: number, rx: number, ry: number, stone = false): void {
+  px.contact(cx + 2, cy + 2, rx + 2, ry + 2);
+  px.pxEllipse(cx, cy, rx, ry, stone ? PAL.stone.deep : PAL.dirt.shadow);
+  px.pxEllipse(cx, cy - 1, Math.max(2, rx - 2), Math.max(2, ry - 2), stone ? PAL.stone.shadow : PAL.dirt.base);
+  // Sparse cobblestones peeking through
+  for (let i = 0; i < Math.floor(rx * 0.6); i++) {
+    const a = hash2(i, cx, 71) * Math.PI * 2;
+    const d = 0.25 + hash2(cy, i, 73) * 0.6;
+    const sx = Math.round(cx + Math.cos(a) * rx * d);
+    const sy = Math.round(cy + Math.sin(a) * ry * d);
+    px.rect(sx, sy, 3, 2, stone ? PAL.stone.base : PAL.dirt.light);
+  }
+}
+
+/** Staggered stone masonry wall with bevelled quoins, weathering & moss */
+function masonryFace(
+  px: Px, x: number, y: number, w: number, h: number, r: Ramp, shade: 'lit' | 'side', salt = 1
+): void {
+  const baseCol = shade === 'lit' ? r.base : r.shadow;
+  const hiCol = shade === 'lit' ? r.light : r.base;
+  const mortar = shade === 'lit' ? r.shadow : r.deep;
+  px.rect(x, y, w, h, baseCol);
   const rowH = 5;
   for (let row = 0; row * rowH < h; row++) {
     const ry = y + row * rowH;
     const rh = Math.min(rowH, y + h - ry);
-    px.rect(x, ry, w, 1, r.shadow);
+    px.rect(x, ry, w, 1, mortar);
     const off = (row % 2) * 4;
-    for (let cx = x + off; cx < x + w; cx += 8) {
-      const bw = Math.min(8, x + w - cx);
+    for (let cx = x + off; cx < x + w; cx += 7) {
+      const bw = Math.min(7, x + w - cx);
       const t = hash2(cx, ry, salt);
-      if (t > 0.72) px.rect(cx + 1, ry + 1, Math.max(1, bw - 1), Math.max(1, rh - 1), r.light);
-      else if (t < 0.25) px.rect(cx + 1, ry + 1, Math.max(1, bw - 1), Math.max(1, rh - 1), r.shadow);
-      if (cx > x) px.rect(cx, ry, 1, rh, r.shadow);
+      if (t > 0.72) px.rect(cx + 1, ry + 1, Math.max(1, bw - 1), Math.max(1, rh - 1), hiCol);
+      else if (t < 0.22) px.rect(cx + 1, ry + 1, Math.max(1, bw - 1), Math.max(1, rh - 1), mortar);
+      if (cx > x) px.rect(cx, ry, 1, rh, mortar);
     }
   }
-  // Bevel highlight top & left, deep grounding course bottom
-  px.rect(x, y, w, 1, r.light);
-  px.rect(x, y, 1, h, r.light);
-  px.rect(x + w - 1, y, 1, h, r.deep);
+  // Corner stone quoins
+  for (let ry = y + 1; ry < y + h - 2; ry += 6) {
+    px.rect(x, ry, 2, 3, shade === 'lit' ? r.light : r.base);
+    px.rect(x + w - 2, ry + 2, 2, 3, mortar);
+  }
+  // Top cap & grounding damp course
+  px.rect(x, y, w, 1, shade === 'lit' ? r.hi : r.light);
   px.rect(x, y + h - 2, w, 2, r.deep);
 }
 
-/** Pitched shingled roof with lit left slope, ridge cap and tile rows */
-function shingleRoof(
-  px: Px, x0: number, x1: number, apexY: number, baseY: number, r: Ramp, ridgeCap = true
-): void {
-  const cx = Math.round((x0 + x1) / 2);
-  px.tri(x0, baseY, cx, apexY, x1, baseY, r.shadow);
-  px.tri(x0, baseY, cx, apexY, cx, baseY, r.base);
-  // Subtle lit facet on upper-left slope
-  px.poly([[x0 + 2, baseY - 2], [cx, apexY + 1], [cx - 2, baseY - 2]], r.light);
-  // Individual shingle course lines
-  for (let y = apexY + 4; y < baseY; y += 4) {
-    const frac = (y - apexY) / (baseY - apexY);
-    const half = frac * (cx - x0);
-    const lx = Math.round(cx - half);
-    const rx = Math.round(cx + half);
-    px.rect(lx, y, rx - lx, 1, r.deep);
-    for (let sx = lx + ((y % 8 === 0) ? 2 : 5); sx < rx; sx += 6) {
-      px.rect(sx, y - 3, 1, 3, r.shadow);
-    }
+/** 3/4 oblique timber-framed plastered wall with diagonal braces */
+function halfTimberFace(px: Px, x: number, y: number, w: number, h: number, plaster: Ramp, shade: 'lit' | 'side'): void {
+  const fill = shade === 'lit' ? plaster.base : plaster.shadow;
+  const hi = shade === 'lit' ? plaster.light : plaster.base;
+  const beam = shade === 'lit' ? PAL.timber.base : PAL.timber.shadow;
+  const beamDark = shade === 'lit' ? PAL.timber.deep : PAL.outline;
+  px.rectTex(x, y, w, h, fill, hi, shade === 'lit' ? plaster.shadow : plaster.deep, x + y);
+  // Horizontal top & mid sill beams
+  px.rect(x, y, w, 2, beam);
+  px.rect(x, y + Math.floor(h * 0.55), w, 2, beam);
+  px.rect(x, y + h - 2, w, 2, beamDark);
+  // Vertical oak posts & diagonal braces
+  for (let px0 = x; px0 <= x + w - 2; px0 += 10) {
+    px.rect(px0, y, 2, h, beamDark);
+    if (shade === 'lit') px.rect(px0, y, 1, h, beam);
   }
-  // Overhanging dark eave shadow beneath base
-  px.shadeRect(x0 + 2, baseY, Math.max(0, x1 - x0 - 4), 3, 0.35);
-  px.rect(x0, baseY - 2, x1 - x0, 2, r.deep);
-  px.line(x0, baseY - 1, cx, apexY, r.hi);
-  if (ridgeCap) {
-    px.rect(cx - 1, apexY, 2, 3, r.hi);
+  if (w >= 18) {
+    px.line(x + 2, y + h - 3, x + 9, y + 3, beamDark);
+    px.line(x + w - 3, y + h - 3, x + w - 10, y + 3, beamDark);
   }
 }
 
-/** Flowing swallowtail heraldic banner */
-function banner(px: Px, x: number, y: number, w: number, h: number, team: number): void {
+/** 3/4 oblique pitched roof: lit front slope + darker side gable + shingled courses + deep eaves */
+function roof3D(
+  px: Px, lx: number, rx: number, ridgeY: number, eaveY: number, sideSplit: number, r: Ramp
+): void {
+  const ridgeLx = lx + 6;
+  const ridgeRx = sideSplit - 2;
+  // Front-left sunlit main slope
+  px.pxPoly([[lx - 2, eaveY], [ridgeLx, ridgeY], [ridgeRx, ridgeY], [sideSplit, eaveY]], r.base);
+  // Sun-catching upper facet
+  px.pxPoly([[lx + 1, eaveY - 4], [ridgeLx, ridgeY + 1], [ridgeRx - 1, ridgeY + 1], [sideSplit - 3, eaveY - 4]], r.light);
+  // Shaded right hipped slope (cool deep shadow)
+  px.pxPoly([[ridgeRx, ridgeY], [rx + 2, eaveY], [sideSplit, eaveY]], r.shadow);
+  px.pxPoly([[ridgeRx + 2, ridgeY + 4], [rx + 2, eaveY], [sideSplit + 2, eaveY]], r.deep);
+
+  // Overlapping shingle rows across front slope
+  const h = eaveY - ridgeY;
+  for (let row = 3; row < h - 1; row += 4) {
+    const f = row / h;
+    const x0 = Math.round(ridgeLx + (lx - 2 - ridgeLx) * f);
+    const x1 = Math.round(ridgeRx + (sideSplit - ridgeRx) * f);
+    const y = ridgeY + row;
+    px.rect(x0, y, x1 - x0, 1, r.shadow);
+    for (let sx = x0 + ((row % 8 === 0) ? 2 : 5); sx < x1; sx += 5) {
+      px.px(sx, y - 1, r.deep);
+      if (hash2(sx, y, 31) > 0.7) px.px(sx + 1, y - 2, r.hi);
+    }
+    // Right hip shadow rows
+    const rx1 = Math.round(ridgeRx + (rx + 2 - ridgeRx) * f);
+    px.rect(x1, y, rx1 - x1, 1, r.deep);
+  }
+
+  // Timber ridge beam + crisp highlights
+  px.rect(ridgeLx, ridgeY, Math.max(2, ridgeRx - ridgeLx), 2, r.hi);
+  px.line(lx - 2, eaveY, ridgeLx, ridgeY, r.hi);
+  px.line(ridgeRx, ridgeY, rx + 2, eaveY, r.shadow);
+  // Overhanging dark eave fascia + cast wall shadow
+  px.rect(lx - 2, eaveY - 1, sideSplit - lx + 2, 2, r.deep);
+  px.rect(sideSplit, eaveY - 1, rx - sideSplit + 2, 2, PAL.outline);
+  px.shadeRect(lx, eaveY + 1, rx - lx, 4, 0.42);
+}
+
+/** Tall angled heraldic banner with flagpole & specular finial */
+function flagpole(px: Px, x: number, topY: number, h: number, team: number): void {
+  const t = teamRamp(team);
+  px.rect(x, topY, 2, h, PAL.timber.base);
+  px.px(x, topY - 1, PAL.gold.hi);
+  px.px(x + 1, topY - 1, PAL.gold.base);
+  px.pxPoly([
+    [x + 2, topY + 1], [x + 11, topY + 2], [x + 9, topY + 5],
+    [x + 12, topY + 8], [x + 2, topY + 9]
+  ], t.base);
+  px.pxPoly([[x + 2, topY + 1], [x + 9, topY + 2], [x + 8, topY + 5], [x + 2, topY + 4]], t.light);
+  px.rect(x + 2, topY + 4, 7, 2, teamTrim(team));
+  px.px(x + 5, topY + 4, PAL.gold.hi);
+}
+
+/** Hanging vertical wall banner */
+function wallBanner(px: Px, x: number, y: number, w: number, h: number, team: number): void {
   const t = teamRamp(team);
   px.rect(x - 1, y - 1, w + 2, 2, PAL.gold.base);
   px.rect(x, y, w, h, t.base);
   px.rect(x, y, Math.max(1, Math.floor(w / 2)), h, t.light);
-  px.rect(x, y + 1, w, 2, teamTrim(team));
   px.rect(x + w - 1, y, 1, h, t.shadow);
-  px.poly([[x, y + h], [x + w / 2, y + h + 4], [x + w, y + h]], t.base);
-  px.poly([[x, y + h], [x + w / 2, y + h + 4], [x + w / 2, y + h]], t.light);
-  px.px(x + Math.floor(w / 2), y + Math.floor(h / 2), PAL.gold.hi);
+  px.rect(x, y + 2, w, 2, teamTrim(team));
+  px.pxPoly([[x, y + h], [x + w / 2, y + h + 4], [x + w, y + h]], t.base);
+  px.px(x + Math.floor(w / 2), y + Math.floor(h * 0.55), PAL.gold.hi);
 }
 
-/** Warm amber or cold moonstone lit window with soft glow */
-function glowWindow(px: Px, x: number, y: number, w: number, h: number, r: Ramp): void {
-  px.glow(x + w / 2, y + h / 2, Math.max(w, h) * 1.4, r.hi, 0.36);
-  px.rect(x - 1, y - 1, w + 2, h + 2, PAL.shade);
+/** Warm amber or cold cyan recessed window with mullions & soft ambient bloom */
+function litWin(px: Px, x: number, y: number, w: number, h: number, r: Ramp): void {
+  px.glow(x + w / 2, y + h / 2, Math.max(w, h) * 1.5, r.base, 0.34);
+  px.rect(x - 1, y - 1, w + 2, h + 2, PAL.outline);
   px.rect(x, y, w, h, r.base);
-  px.rect(x, y, w, Math.max(1, Math.floor(h / 2)), r.light);
+  px.rect(x, y, Math.max(1, w - 1), Math.max(1, Math.floor(h * 0.55)), r.light);
   px.px(x, y, r.hi);
-  if (w >= 4) px.rect(x + Math.floor(w / 2), y, 1, h, PAL.shade);
+  if (w >= 4) px.rect(x + Math.floor(w / 2), y, 1, h, PAL.outline);
+  if (h >= 5) px.rect(x, y + Math.floor(h / 2), w, 1, PAL.outline);
+  px.rect(x - 1, y + h, w + 2, 1, PAL.stone.light);
 }
 
-/** Recessed castle/hall archway with timber portcullis */
-function gateArch(px: Px, x: number, y: number, w: number, h: number, trim: Ramp, iron = true): void {
+/** Recessed stone archway with oak door / wrought-iron portcullis */
+function archGate(px: Px, x: number, y: number, w: number, h: number, trim: Ramp, iron: boolean): void {
   px.rect(x - 2, y - 2, w + 4, h + 2, trim.shadow);
   px.rect(x - 2, y - 2, w + 4, 2, trim.light);
+  // Rounded stone keystone arch
+  px.pxPoly([[x - 2, y + 3], [x + 2, y - 3], [x + w - 2, y - 3], [x + w + 2, y + 3]], trim.light);
   px.rect(x, y, w, h, PAL.shade);
   px.rect(x + 1, y + 1, w - 2, h - 1, PAL.timber.deep);
   if (iron) {
-    for (let gx = x + 3; gx < x + w - 1; gx += 3) px.rect(gx, y, 1, h, PAL.steel.shadow);
+    for (let gx = x + 3; gx < x + w - 1; gx += 3) px.rect(gx, y, 1, h - 2, PAL.steel.base);
     px.rect(x, y + 4, w, 1, PAL.steel.shadow);
     px.rect(x, y + 9, w, 1, PAL.steel.shadow);
+  } else {
+    px.rect(x + 2, y + 2, w - 4, h - 2, PAL.timber.base);
+    px.rect(x + 2, y + 2, 2, h - 2, PAL.timber.light);
+    px.rect(x + Math.floor(w / 2), y + 2, 1, h - 2, PAL.timber.deep);
+    px.rect(x + w - 4, y + Math.floor(h / 2), 2, 2, PAL.gold.base);
   }
-  px.rect(x + w / 2 - 1, y + h / 2, 2, 2, PAL.gold.base);
 }
 
-/** Small glowing brazier */
+/** Ground props: barrel, crate, lumber pile, hedge */
+function barrel(px: Px, x: number, y: number): void {
+  px.rect(x, y, 5, 6, PAL.timber.shadow);
+  px.rect(x + 1, y, 3, 6, PAL.timber.base);
+  px.rect(x + 1, y, 1, 6, PAL.timber.light);
+  px.rect(x, y + 1, 5, 1, PAL.steel.shadow);
+  px.rect(x, y + 4, 5, 1, PAL.steel.shadow);
+  px.rect(x + 1, y, 3, 1, PAL.wood.light);
+}
+
+function crate(px: Px, x: number, y: number): void {
+  px.rect(x, y, 6, 6, PAL.wood.shadow);
+  px.rect(x, y, 5, 5, PAL.wood.base);
+  px.rect(x, y, 5, 1, PAL.wood.hi);
+  px.line(x, y + 4, x + 4, y, PAL.timber.deep);
+  px.rect(x, y, 1, 5, PAL.wood.light);
+}
+
+function bush(px: Px, x: number, y: number): void {
+  px.pxEllipse(x, y, 4, 3, PAL.foliage.deep);
+  px.pxEllipse(x - 1, y - 1, 3, 2, PAL.foliage.base);
+  px.px(x - 2, y - 2, PAL.foliage.hi);
+  px.px(x, y - 2, PAL.foliage.light);
+}
+
 function brazier(px: Px, x: number, y: number, r: Ramp): void {
   px.glow(x + 2, y, 7, r.base, 0.45);
   px.rect(x, y + 2, 4, 3, PAL.steel.shadow);
   px.rect(x + 1, y + 5, 2, 2, PAL.steel.deep);
-  px.poly([[x, y + 2], [x + 2, y - 2], [x + 4, y + 2]], r.base);
+  px.pxPoly([[x, y + 2], [x + 2, y - 3], [x + 4, y + 2]], r.base);
   px.px(x + 1, y, r.light);
   px.px(x + 2, y - 1, r.hi);
 }
 
 // ============================================================
-// ASH PACT (3x3 = 96x96, 2x2 = 64x64, 1x1 = 32x44)
+// ASH PACT — 3/4 oblique limestone fortresses, blue slate roofs,
+// timber framing, warm ember light & heraldic flags
 // ============================================================
 
 function drawKeep(px: Px, team: number): void {
-  px.contact(48, 88, 42, 7);
+  apron(px, 47, 84, 42, 10, true);
 
-  // Outer courtyard wall + crenellated battlements
-  masonryWall(px, 8, 44, 80, 44, PAL.stone, 11);
-  for (let x = 8; x < 88; x += 10) {
-    px.bevelRect(x, 38, 6, 7, PAL.stone);
-  }
+  // Back courtyard parapet + central keep tower rising high behind
+  masonryFace(px, 14, 38, 52, 44, PAL.stone, 'lit', 11);
+  masonryFace(px, 66, 36, 18, 46, PAL.stone, 'side', 12);
+  // Crenellations along curtain wall (front + angled side)
+  for (let x = 14; x < 64; x += 9) px.bevelRect(x, 32, 6, 7, PAL.stone);
+  for (let x = 67; x < 83; x += 7) px.rect(x, 31, 4, 6, PAL.stone.shadow);
 
-  // Twin flanking watch turrets with slate roofs
-  masonryWall(px, 12, 28, 16, 22, PAL.stone, 12);
-  masonryWall(px, 68, 28, 16, 22, PAL.stone, 13);
-  shingleRoof(px, 9, 31, 12, 29, PAL.roof);
-  shingleRoof(px, 65, 87, 12, 29, PAL.roof);
-  glowWindow(px, 18, 35, 4, 6, PAL.ember);
-  glowWindow(px, 74, 35, 4, 6, PAL.ember);
+  // Corner watch bastions breaking the rectangular silhouette
+  masonryFace(px, 6, 28, 16, 52, PAL.stone, 'lit', 13);
+  masonryFace(px, 22, 30, 6, 50, PAL.stone, 'side', 14);
+  roof3D(px, 4, 29, 10, 29, 21, PAL.roof);
+  litWin(px, 12, 40, 4, 6, PAL.ember);
 
-  // Tall central keep citadel + hipped slate spire + gold finial
-  masonryWall(px, 34, 14, 28, 32, PAL.stone, 14);
-  shingleRoof(px, 29, 67, 1, 17, PAL.roof);
-  px.rect(47, 0, 2, 5, PAL.gold.light);
-  px.px(47, 0, PAL.gold.hi);
-  // Twin arched ember windows in central tower
-  glowWindow(px, 40, 24, 5, 8, PAL.ember);
-  glowWindow(px, 51, 24, 5, 8, PAL.ember);
+  masonryFace(px, 64, 26, 16, 56, PAL.stone, 'lit', 15);
+  masonryFace(px, 80, 28, 8, 54, PAL.stone, 'side', 16);
+  roof3D(px, 62, 89, 8, 28, 80, PAL.roof);
+  litWin(px, 70, 38, 4, 6, PAL.ember);
 
-  // Grand arched portcullis gate + stone entrance steps
-  gateArch(px, 39, 64, 18, 24, PAL.stone, true);
-  px.rect(36, 86, 24, 3, PAL.stone.light);
-  px.rect(34, 88, 28, 2, PAL.stone.shadow);
+  // Towering central citadel spire
+  masonryFace(px, 31, 14, 26, 34, PAL.stone, 'lit', 17);
+  masonryFace(px, 57, 16, 10, 32, PAL.stone, 'side', 18);
+  roof3D(px, 27, 68, 1, 16, 56, PAL.roof);
+  flagpole(px, 43, 0, 12, team);
+  litWin(px, 36, 23, 5, 7, PAL.ember);
+  litWin(px, 47, 23, 5, 7, PAL.ember);
 
-  // Twin blazing gate braziers
-  brazier(px, 32, 72, PAL.ember);
-  brazier(px, 60, 72, PAL.ember);
+  // Grand arched portcullis gate + entrance steps
+  archGate(px, 34, 60, 18, 22, PAL.stone, true);
+  px.rect(31, 82, 24, 3, PAL.stone.light);
+  px.rect(28, 85, 30, 3, PAL.stone.base);
 
-  // Side arrow slits + fluttering Ash Pact house banners
-  px.rect(18, 60, 3, 9, PAL.shade);
-  px.rect(75, 60, 3, 9, PAL.shade);
-  banner(px, 24, 50, 7, 18, team);
-  banner(px, 65, 50, 7, 18, team);
-  px.outline();
+  // Torch braziers, wall banners & courtyard greenery
+  brazier(px, 28, 68, PAL.ember);
+  brazier(px, 55, 68, PAL.ember);
+  wallBanner(px, 10, 52, 7, 16, team);
+  wallBanner(px, 68, 52, 7, 16, team);
+  bush(px, 8, 81);
+  bush(px, 85, 81);
+  barrel(px, 21, 76);
+  px.outlineCrisp();
 }
 
 function drawBarracks(px: Px, team: number): void {
-  px.contact(32, 58, 26, 5);
-  // Stone foundation + timber-framed hall walls
-  masonryWall(px, 9, 49, 46, 9, PAL.stone, 21);
-  px.bevelRect(10, 31, 44, 19, PAL.wood);
-  for (let x = 14; x < 52; x += 8) px.rect(x, 31, 2, 19, PAL.timber.deep);
-  // Diagonal cross-bracing
-  px.line(11, 32, 18, 49, PAL.timber.shadow);
-  px.line(46, 32, 53, 49, PAL.timber.shadow);
+  apron(px, 32, 54, 27, 8, false);
+  // Stone plinth + 3/4 oblique half-timbered walls (lit front + shaded right)
+  masonryFace(px, 6, 46, 38, 10, PAL.stone, 'lit', 21);
+  masonryFace(px, 44, 44, 13, 11, PAL.stone, 'side', 22);
+  halfTimberFace(px, 6, 29, 38, 18, PAL.cloth, 'lit');
+  halfTimberFace(px, 44, 28, 13, 17, PAL.cloth, 'side');
 
-  // Steep pitched slate roof with dormer gable
-  shingleRoof(px, 5, 59, 6, 33, PAL.roof);
-  // Small rooftop dormer window
-  px.rect(28, 17, 8, 7, PAL.timber.base);
-  px.tri(26, 17, 32, 11, 38, 17, PAL.roof.light);
-  glowWindow(px, 30, 19, 4, 4, PAL.ember);
+  // Deep overhanging 3D shingled roof + dormer window
+  roof3D(px, 3, 59, 6, 30, 44, PAL.roof);
+  px.rect(19, 17, 9, 7, PAL.cloth.base);
+  px.pxPoly([[17, 17], [23, 10], [30, 17]], PAL.roof.light);
+  litWin(px, 21, 19, 5, 4, PAL.ember);
 
-  // Heavy oak doorway + shield crest plaque
-  gateArch(px, 24, 41, 14, 17, PAL.timber, false);
-  // Weapon rack / crossed spears outside left
-  px.line(13, 39, 17, 56, PAL.timber.light);
-  px.line(17, 39, 13, 56, PAL.timber.light);
-  px.px(13, 38, PAL.steel.hi);
-  px.px(17, 38, PAL.steel.hi);
-
-  // Warm mullioned window + house banner
-  glowWindow(px, 42, 37, 6, 6, PAL.ember);
-  banner(px, 48, 34, 6, 14, team);
-  px.outline();
+  // Oak training doorway, shield crest, warm window & props
+  archGate(px, 17, 39, 12, 17, PAL.timber, false);
+  litWin(px, 33, 35, 6, 6, PAL.ember);
+  litWin(px, 48, 34, 5, 6, PAL.ember);
+  wallBanner(px, 9, 32, 6, 13, team);
+  flagpole(px, 47, 5, 16, team);
+  // Spear rack + barrel + crate outside
+  px.line(4, 38, 8, 53, PAL.timber.light);
+  px.line(8, 38, 4, 53, PAL.timber.light);
+  px.px(4, 37, PAL.steel.hi);
+  px.px(8, 37, PAL.steel.hi);
+  barrel(px, 53, 50);
+  crate(px, 34, 51);
+  bush(px, 5, 53);
+  px.outlineCrisp();
 }
 
 function drawRange(px: Px, team: number): void {
-  px.contact(32, 58, 26, 5);
-  masonryWall(px, 9, 50, 46, 8, PAL.stone, 22);
-  px.bevelRect(10, 32, 44, 18, PAL.wood);
-  for (let x = 14; x < 52; x += 9) px.rect(x, 32, 2, 18, PAL.timber.deep);
-  shingleRoof(px, 5, 59, 9, 34, PAL.roof);
+  apron(px, 32, 54, 27, 8, false);
+  masonryFace(px, 6, 47, 36, 9, PAL.stone, 'lit', 23);
+  masonryFace(px, 42, 45, 14, 10, PAL.stone, 'side', 24);
+  halfTimberFace(px, 6, 30, 36, 18, PAL.wood, 'lit');
+  halfTimberFace(px, 42, 29, 14, 17, PAL.wood, 'side');
+  roof3D(px, 3, 58, 9, 31, 42, PAL.roof);
 
-  // Open timber doorway
-  gateArch(px, 14, 41, 12, 17, PAL.timber, false);
+  // Timber porch doorway
+  archGate(px, 11, 39, 12, 17, PAL.timber, false);
+  // Straw target butt propped prominently on front-right
+  px.rect(28, 49, 2, 7, PAL.timber.deep);
+  px.rect(39, 49, 2, 7, PAL.timber.deep);
+  px.pxEllipse(34, 42, 7, 7, PAL.cloth.base);
+  px.pxEllipse(34, 42, 5.5, 5.5, teamRamp(team).base);
+  px.pxEllipse(34, 42, 3.5, 3.5, PAL.cloth.hi);
+  px.pxEllipse(34, 42, 1.5, 1.5, PAL.gold.base);
+  px.line(35, 41, 41, 34, PAL.wood.light);
+  px.px(41, 34, PAL.bone);
 
-  // Painted straw archery target butt with stuck arrow
-  px.rect(36, 50, 2, 7, PAL.timber.deep);
-  px.rect(47, 50, 2, 7, PAL.timber.deep);
-  px.ellipse(42, 43, 8, 8, PAL.cloth.base);
-  px.ellipse(42, 43, 6.5, 6.5, teamRamp(team).base);
-  px.ellipse(42, 43, 4, 4, PAL.cloth.hi);
-  px.ellipse(42, 43, 2, 2, PAL.gold.base);
-  px.line(43, 42, 49, 36, PAL.wood.light);
-  px.px(49, 36, PAL.bone);
-
-  // Spare catapult wheel leaning on wall
-  px.ellipse(30, 52, 5, 5, PAL.timber.deep);
-  px.ellipse(30, 52, 3.5, 3.5, PAL.timber.base);
-  px.ellipse(30, 52, 1.5, 1.5, PAL.steel.light);
-
-  banner(px, 50, 33, 5, 13, team);
-  px.outline();
+  // Spare siege wheel leaning against shaded side wall
+  px.pxEllipse(50, 50, 5, 5, PAL.timber.deep);
+  px.pxEllipse(50, 50, 3.5, 3.5, PAL.timber.base);
+  px.px(50, 50, PAL.steel.light);
+  // Lumber pile beside left wall
+  px.rect(3, 51, 7, 4, PAL.timber.shadow);
+  px.rect(3, 51, 6, 2, PAL.wood.light);
+  wallBanner(px, 46, 32, 6, 12, team);
+  px.outlineCrisp();
 }
 
 function drawForge(px: Px, team: number): void {
-  px.contact(32, 58, 26, 5);
-  masonryWall(px, 9, 28, 46, 30, PAL.stone, 23);
-  shingleRoof(px, 6, 58, 12, 30, PAL.roof);
+  apron(px, 32, 54, 27, 8, true);
+  masonryFace(px, 6, 27, 38, 29, PAL.stone, 'lit', 25);
+  masonryFace(px, 44, 28, 13, 27, PAL.stone, 'side', 26);
+  roof3D(px, 3, 58, 11, 29, 44, PAL.roof);
 
-  // Tall smoking stone chimney with ember glow
-  masonryWall(px, 42, 6, 9, 20, PAL.stone, 24);
-  px.rect(40, 4, 13, 3, PAL.stone.shadow);
-  px.rect(40, 4, 13, 1, PAL.stone.light);
-  px.glow(46, 3, 6, PAL.ember.base, 0.4);
-  px.px(44, 2, PAL.cloth.shadow);
-  px.px(46, 1, PAL.rock.light);
-  px.px(48, 0, PAL.cloth.base);
+  // Heavy smoking stone chimney on back-right roof
+  masonryFace(px, 41, 4, 10, 22, PAL.stone, 'lit', 27);
+  masonryFace(px, 51, 5, 4, 21, PAL.stone, 'side', 28);
+  px.rect(39, 3, 17, 3, PAL.stone.light);
+  px.glow(46, 3, 7, PAL.ember.base, 0.45);
+  px.pxEllipse(45, 2, 3, 2, PAL.cloth.shadow);
+  px.pxEllipse(49, 0, 2, 1.5, PAL.cloth.base);
 
   // Roaring arched blast furnace mouth
-  px.rect(22, 40, 18, 18, PAL.stone.shadow);
-  px.rect(24, 43, 14, 15, PAL.shade);
-  px.glow(31, 51, 11, PAL.ember.base, 0.55);
-  px.poly([[26, 56], [31, 44], [36, 56]], PAL.ember.shadow);
-  px.poly([[28, 56], [31, 47], [34, 56]], PAL.ember.base);
-  px.poly([[29, 56], [31, 50], [33, 56]], PAL.ember.hi);
+  px.rect(18, 38, 18, 18, PAL.stone.shadow);
+  px.rect(20, 41, 14, 15, PAL.shade);
+  px.glow(27, 49, 12, PAL.ember.base, 0.6);
+  px.pxPoly([[22, 55], [27, 42], [32, 55]], PAL.ember.shadow);
+  px.pxPoly([[24, 55], [27, 45], [30, 55]], PAL.ember.base);
+  px.pxPoly([[25, 55], [27, 48], [29, 55]], PAL.ember.hi);
 
-  // Iron anvil + quench barrel outside left
-  px.rect(12, 52, 8, 2, PAL.steel.light);
-  px.rect(14, 54, 4, 3, PAL.steel.shadow);
-  px.rect(13, 56, 6, 2, PAL.timber.deep);
-  px.rect(12, 35, 6, 6, PAL.timber.deep);
-  px.rect(13, 37, 4, 2, PAL.steel.hi);
-
-  banner(px, 49, 32, 6, 15, team);
-  px.outline();
+  // Anvil + quench barrel + coal heap
+  px.rect(7, 49, 8, 2, PAL.steel.hi);
+  px.rect(9, 51, 4, 3, PAL.steel.base);
+  px.rect(8, 54, 6, 2, PAL.timber.deep);
+  barrel(px, 48, 49);
+  wallBanner(px, 46, 32, 6, 13, team);
+  px.outlineCrisp();
 }
 
 function drawSanctum(px: Px, team: number): void {
-  px.contact(32, 58, 26, 5);
-  // Stately carved limestone temple with colonnade
-  masonryWall(px, 9, 28, 46, 30, PAL.stone, 25);
-  shingleRoof(px, 5, 59, 6, 30, PAL.roof);
+  apron(px, 32, 54, 27, 8, true);
+  masonryFace(px, 8, 27, 36, 29, PAL.stone, 'lit', 29);
+  masonryFace(px, 44, 28, 13, 27, PAL.stone, 'side', 30);
+  roof3D(px, 4, 58, 5, 29, 44, PAL.roof);
 
-  // Rooftop flame finial brazier
-  px.rect(29, 3, 6, 5, PAL.gold.base);
-  brazier(px, 30, 1, PAL.ember);
+  // Golden rooftop flame shrine
+  px.rect(25, 2, 6, 5, PAL.gold.base);
+  brazier(px, 26, 0, PAL.ember);
 
-  // Radiant stained-glass ember rose window above doorway
-  px.glow(32, 24, 8, PAL.ember.light, 0.45);
-  px.ellipse(32, 24, 6, 6, PAL.gold.base);
-  px.ellipse(32, 24, 4.5, 4.5, PAL.ember.base);
-  px.ellipse(32, 24, 2.5, 2.5, PAL.ember.hi);
+  // Stained-glass ember rose window
+  px.glow(26, 22, 9, PAL.ember.light, 0.5);
+  px.pxEllipse(26, 22, 6, 6, PAL.gold.base);
+  px.pxEllipse(26, 22, 4.5, 4.5, PAL.ember.base);
+  px.pxEllipse(26, 22, 2.5, 2.5, PAL.ember.hi);
 
-  // Sacred doorway arch + carved columns
-  px.rect(16, 36, 4, 22, PAL.stone.light);
-  px.rect(44, 36, 4, 22, PAL.stone.light);
-  px.rect(24, 38, 16, 20, PAL.stone.shadow);
-  px.rect(26, 40, 12, 18, PAL.shade);
-  px.glow(32, 50, 9, PAL.ember.base, 0.45);
-  px.poly([[28, 56], [32, 43], [36, 56]], PAL.ember.base);
-  px.poly([[30, 56], [32, 48], [34, 56]], PAL.ember.hi);
-
-  // Twin pedestal fire braziers
-  brazier(px, 11, 47, PAL.ember);
-  brazier(px, 49, 47, PAL.ember);
-  banner(px, 48, 30, 6, 14, team);
-  px.outline();
+  // Marble columns + glowing sacred doorway
+  px.rect(11, 35, 4, 21, PAL.stone.light);
+  px.rect(37, 35, 4, 21, PAL.stone.light);
+  px.rect(19, 37, 14, 19, PAL.shade);
+  px.glow(26, 48, 10, PAL.ember.base, 0.5);
+  px.pxPoly([[21, 55], [26, 41], [31, 55]], PAL.ember.base);
+  px.pxPoly([[23, 55], [26, 46], [29, 55]], PAL.ember.hi);
+  brazier(px, 6, 48, PAL.ember);
+  brazier(px, 44, 48, PAL.ember);
+  wallBanner(px, 46, 32, 6, 13, team);
+  px.outlineCrisp();
 }
 
 function drawTower(px: Px, team: number): void {
-  px.contact(16, 40, 12, 3.5);
-  // Flared stone foundation + tapered masonry shaft
-  masonryWall(px, 6, 24, 20, 16, PAL.stone, 31);
-  masonryWall(px, 8, 10, 16, 16, PAL.stone, 32);
-  // Overhanging timber machicolations + crenellations
-  px.rect(4, 7, 24, 4, PAL.stone.shadow);
-  px.rect(4, 7, 24, 1, PAL.stone.light);
-  for (let x = 4; x < 28; x += 6) px.bevelRect(x, 2, 4, 6, PAL.stone);
-  // Arrow slit & corner brazier
-  px.rect(14, 17, 4, 8, PAL.shade);
-  px.rect(15, 18, 2, 6, PAL.obsidian.deep);
-  brazier(px, 21, 9, PAL.ember);
-  banner(px, 23, 17, 5, 13, team);
-  px.outline();
+  apron(px, 16, 40, 13, 4, true);
+  // 3/4 oblique flared stone shaft (front lit + shaded right edge)
+  masonryFace(px, 5, 11, 16, 29, PAL.stone, 'lit', 31);
+  masonryFace(px, 21, 12, 7, 27, PAL.stone, 'side', 32);
+  // Overhanging timber machicolations + stone crenellations
+  px.rect(3, 8, 26, 4, PAL.timber.shadow);
+  px.rect(3, 8, 26, 1, PAL.timber.light);
+  for (let x = 3; x < 28; x += 6) px.bevelRect(x, 2, 4, 6, PAL.stone);
+  px.rect(11, 18, 4, 9, PAL.shade);
+  brazier(px, 19, 6, PAL.ember);
+  wallBanner(px, 22, 18, 5, 12, team);
+  bush(px, 4, 38);
+  px.outlineCrisp();
 }
 
 function drawBallistaTower(px: Px, team: number): void {
-  px.contact(16, 40, 13, 3.5);
-  masonryWall(px, 5, 24, 22, 16, PAL.stone, 33);
-  masonryWall(px, 7, 12, 18, 14, PAL.stone, 34);
-  // Iron reinforcement corner bands
-  px.rect(5, 28, 22, 2, PAL.steel.shadow);
-  px.rect(5, 28, 22, 1, PAL.steel.light);
-  px.rect(4, 9, 24, 4, PAL.timber.base);
-  px.rect(4, 9, 24, 1, PAL.timber.light);
-
-  // Heavy mounted torsion ballista on battlement
+  apron(px, 16, 40, 14, 4, true);
+  masonryFace(px, 4, 13, 18, 27, PAL.stone, 'lit', 33);
+  masonryFace(px, 22, 14, 7, 25, PAL.stone, 'side', 34);
+  px.rect(4, 27, 25, 2, PAL.steel.shadow);
+  px.rect(4, 27, 25, 1, PAL.steel.light);
+  px.rect(2, 9, 28, 4, PAL.timber.base);
+  px.rect(2, 9, 28, 1, PAL.timber.light);
+  // Mounted heavy torsion ballista
   px.rect(14, 2, 4, 8, PAL.timber.base);
-  px.line(3, 5, 29, 5, PAL.timber.base);
-  px.line(3, 4, 29, 4, PAL.timber.light);
-  px.rect(3, 3, 2, 4, PAL.steel.light);
-  px.rect(27, 3, 2, 4, PAL.steel.light);
-  px.line(4, 6, 16, 8, PAL.cloth.hi);
-  px.line(28, 6, 16, 8, PAL.cloth.hi);
-  // Glowing steel bolt tip
+  px.line(2, 5, 30, 5, PAL.timber.base);
+  px.line(2, 4, 30, 4, PAL.timber.light);
+  px.rect(2, 3, 2, 4, PAL.steel.light);
+  px.rect(28, 3, 2, 4, PAL.steel.light);
+  px.line(3, 6, 16, 8, PAL.cloth.hi);
+  px.line(29, 6, 16, 8, PAL.cloth.hi);
   px.line(16, 0, 16, 8, PAL.steel.hi);
   px.px(16, 0, PAL.gold.hi);
-  glowWindow(px, 13, 18, 6, 6, PAL.ember);
-  banner(px, 23, 18, 5, 12, team);
-  px.outline();
+  litWin(px, 11, 18, 6, 6, PAL.ember);
+  wallBanner(px, 23, 19, 5, 12, team);
+  px.outlineCrisp();
 }
 
 // ============================================================
-// NIGHT COVEN (Obsidian / Violet-Slate / Glowing Moon Cyan)
+// NIGHT COVEN — 3/4 oblique gothic obsidian citadels, violet
+// slate spires, hammered copper alchemy & glowing moon cyan
 // ============================================================
 
 function drawCovenKeep(px: Px, team: number): void {
-  px.contact(48, 88, 42, 7);
-
-  // Obsidian curtain wall + jagged gothic battlements
-  masonryWall(px, 8, 44, 80, 44, PAL.obsidian, 41);
-  for (let x = 8; x < 88; x += 10) {
-    px.poly([[x, 44], [x + 3, 35], [x + 6, 44]], PAL.obsidian.base);
-    px.line(x, 44, x + 3, 35, PAL.obsidian.light);
+  apron(px, 47, 84, 42, 10, true);
+  masonryFace(px, 14, 38, 52, 44, PAL.obsidian, 'lit', 41);
+  masonryFace(px, 66, 36, 18, 46, PAL.obsidian, 'side', 42);
+  for (let x = 14; x < 64; x += 9) {
+    px.pxPoly([[x, 38], [x + 3, 30], [x + 6, 38]], PAL.obsidian.light);
   }
+  // Spired corner bastions
+  masonryFace(px, 6, 28, 16, 52, PAL.obsidian, 'lit', 43);
+  masonryFace(px, 22, 30, 6, 50, PAL.obsidian, 'side', 44);
+  roof3D(px, 3, 30, 5, 29, 21, PAL.covenRoof);
+  litWin(px, 12, 40, 4, 6, PAL.moon);
 
-  // Twin needle-spired corner towers with crescent finials
-  masonryWall(px, 12, 28, 16, 22, PAL.obsidian, 42);
-  masonryWall(px, 68, 28, 16, 22, PAL.obsidian, 43);
-  shingleRoof(px, 8, 32, 6, 29, PAL.covenRoof, false);
-  shingleRoof(px, 64, 88, 6, 29, PAL.covenRoof, false);
-  px.glow(20, 5, 5, PAL.moon.base, 0.5);
-  px.glow(76, 5, 5, PAL.moon.base, 0.5);
-  px.px(20, 4, PAL.moon.hi);
-  px.px(76, 4, PAL.moon.hi);
-  glowWindow(px, 18, 35, 4, 6, PAL.moon);
-  glowWindow(px, 74, 35, 4, 6, PAL.moon);
+  masonryFace(px, 64, 26, 16, 56, PAL.obsidian, 'lit', 45);
+  masonryFace(px, 80, 28, 8, 54, PAL.obsidian, 'side', 46);
+  roof3D(px, 61, 89, 3, 28, 80, PAL.covenRoof);
+  litWin(px, 70, 38, 4, 6, PAL.moon);
 
-  // Central obsidian spire keep + luminous crescent crown
-  masonryWall(px, 34, 15, 28, 31, PAL.obsidian, 44);
-  shingleRoof(px, 28, 68, 0, 17, PAL.covenRoof, false);
-  px.glow(48, 2, 7, PAL.moon.base, 0.55);
-  px.crescent(48, 4, 4, 3.2, 2, -1, PAL.moon.base, PAL.moon.hi);
-  glowWindow(px, 40, 24, 5, 8, PAL.moon);
-  glowWindow(px, 51, 24, 5, 8, PAL.moon);
+  // Towering gothic central spire + transparent glowing crescent crown
+  masonryFace(px, 31, 15, 26, 33, PAL.obsidian, 'lit', 47);
+  masonryFace(px, 57, 17, 10, 31, PAL.obsidian, 'side', 48);
+  roof3D(px, 26, 68, 0, 17, 56, PAL.covenRoof);
+  px.glow(43, 4, 9, PAL.moon.base, 0.55);
+  px.crescent(43, 5, 4.5, 3.5, 2.2, -1, PAL.moon.base, PAL.moon.hi);
+  litWin(px, 36, 23, 5, 7, PAL.moon);
+  litWin(px, 47, 23, 5, 7, PAL.moon);
 
-  // Horned moonlit archway + rune steps
-  gateArch(px, 39, 64, 18, 24, PAL.obsidian, true);
-  px.glow(48, 76, 10, PAL.moon.base, 0.28);
-  px.rect(36, 86, 24, 3, PAL.obsidian.light);
-  px.px(48, 86, PAL.moon.hi);
-
-  brazier(px, 32, 72, PAL.moon);
-  brazier(px, 60, 72, PAL.moon);
-  banner(px, 24, 50, 7, 18, team);
-  banner(px, 65, 50, 7, 18, team);
-  px.outline();
+  archGate(px, 34, 60, 18, 22, PAL.obsidian, true);
+  px.glow(43, 73, 12, PAL.moon.base, 0.3);
+  px.rect(31, 82, 24, 3, PAL.obsidian.light);
+  px.px(43, 82, PAL.moon.hi);
+  brazier(px, 28, 68, PAL.moon);
+  brazier(px, 55, 68, PAL.moon);
+  wallBanner(px, 10, 52, 7, 16, team);
+  wallBanner(px, 68, 52, 7, 16, team);
+  px.outlineCrisp();
 }
 
 function drawShadowHall(px: Px, team: number): void {
-  px.contact(32, 58, 26, 5);
-  masonryWall(px, 9, 48, 46, 10, PAL.obsidian, 51);
-  px.bevelRect(10, 30, 44, 19, PAL.obsidian);
-  for (let x = 14; x < 52; x += 8) px.rect(x, 30, 2, 19, PAL.obsidian.deep);
-
-  // Jagged gothic purple-slate roof with horned gables
-  shingleRoof(px, 4, 60, 4, 32, PAL.covenRoof, false);
-  px.poly([[3, 32], [6, 23], [9, 32]], PAL.obsidian.light);
-  px.poly([[55, 32], [58, 23], [61, 32]], PAL.obsidian.light);
-  px.glow(32, 6, 6, PAL.moon.base, 0.4);
-  px.px(32, 3, PAL.moon.hi);
-
-  // Arched dark doorway + glowing cyan slit windows
-  gateArch(px, 24, 40, 14, 18, PAL.obsidian, true);
-  glowWindow(px, 14, 37, 5, 7, PAL.moon);
-  glowWindow(px, 42, 37, 5, 7, PAL.moon);
-  banner(px, 48, 33, 6, 14, team);
-  px.outline();
+  apron(px, 32, 54, 27, 8, true);
+  masonryFace(px, 6, 46, 38, 10, PAL.obsidian, 'lit', 51);
+  masonryFace(px, 44, 44, 13, 11, PAL.obsidian, 'side', 52);
+  halfTimberFace(px, 6, 29, 38, 18, PAL.obsidian, 'lit');
+  halfTimberFace(px, 44, 28, 13, 17, PAL.obsidian, 'side');
+  roof3D(px, 3, 59, 4, 30, 44, PAL.covenRoof);
+  // Horned gothic roof spikes
+  px.pxPoly([[2, 30], [5, 21], [8, 30]], PAL.obsidian.light);
+  px.pxPoly([[55, 30], [58, 21], [61, 30]], PAL.obsidian.light);
+  archGate(px, 17, 39, 12, 17, PAL.obsidian, true);
+  litWin(px, 33, 35, 6, 6, PAL.moon);
+  litWin(px, 48, 34, 5, 6, PAL.moon);
+  wallBanner(px, 9, 32, 6, 13, team);
+  flagpole(px, 47, 5, 16, team);
+  px.outlineCrisp();
 }
 
 function drawMoonShrine(px: Px, team: number): void {
-  px.contact(32, 56, 26, 6);
-  // Concentric luminous stone-circle lunar dais
-  px.ellipse(32, 43, 24, 13, PAL.obsidian.deep);
-  px.ellipse(32, 42, 22, 11, PAL.stone.shadow);
-  px.ellipse(32, 41, 19, 9, PAL.stone.base);
-  px.ellipse(32, 41, 15, 7, PAL.stone.light);
-  px.glow(32, 40, 18, PAL.moon.base, 0.38);
-  px.ellipse(32, 40, 10, 4.5, PAL.moon.base);
-  px.ellipse(32, 40, 6, 2.5, PAL.moon.hi);
-
-  // Ring of carved standing monolith stones
+  apron(px, 32, 46, 27, 12, true);
+  px.pxEllipse(32, 42, 23, 12, PAL.obsidian.deep);
+  px.pxEllipse(32, 41, 20, 10, PAL.stone.shadow);
+  px.pxEllipse(32, 40, 16, 8, PAL.stone.base);
+  px.glow(32, 39, 18, PAL.moon.base, 0.45);
+  px.pxEllipse(32, 39, 10, 4.5, PAL.moon.base);
+  px.pxEllipse(32, 39, 6, 2.5, PAL.moon.hi);
   for (let i = 0; i < 8; i++) {
     const a = (i / 8) * Math.PI * 2;
     const sx = Math.round(32 + Math.cos(a) * 19);
     const sy = Math.round(39 + Math.sin(a) * 9);
-    px.bevelRect(sx - 2, sy - 6, 4, 9, PAL.stone);
-    px.px(sx, sy - 3, PAL.moon.hi);
+    px.bevelRect(sx - 2, sy - 7, 4, 10, PAL.obsidian);
+    px.px(sx, sy - 4, PAL.moon.hi);
   }
-
-  // Giant floating glowing crescent monolith above the altar
-  px.rect(29, 26, 6, 14, PAL.obsidian.shadow);
-  px.glow(32, 16, 14, PAL.moon.base, 0.55);
-  px.crescent(32, 16, 10, 7.8, 4.5, -1.5, PAL.moon.base, PAL.moon.hi);
-  px.px(25, 13, PAL.moon.hi);
-  px.px(24, 18, PAL.moon.hi);
-
-  banner(px, 14, 44, 5, 10, team);
-  banner(px, 45, 44, 5, 10, team);
-  px.outline();
+  px.rect(29, 24, 6, 14, PAL.obsidian.shadow);
+  px.glow(32, 15, 14, PAL.moon.base, 0.6);
+  px.crescent(32, 15, 10, 7.8, 4.5, -1.5, PAL.moon.base, PAL.moon.hi);
+  wallBanner(px, 12, 42, 5, 10, team);
+  wallBanner(px, 47, 42, 5, 10, team);
+  px.outlineCrisp();
 }
 
 function drawThornSpire(px: Px, team: number): void {
-  px.contact(16, 40, 12, 3.5);
-  // Twisted obsidian spire wrapped in jagged iron thorns
-  px.poly([[6, 40], [10, 12], [22, 12], [26, 40]], PAL.obsidian.shadow);
-  masonryWall(px, 9, 14, 14, 26, PAL.obsidian, 61);
-  // Barbed spikes jutting outward
-  px.poly([[9, 20], [2, 16], [9, 24]], PAL.obsidian.deep);
-  px.poly([[23, 20], [30, 16], [23, 24]], PAL.obsidian.deep);
-  px.poly([[7, 11], [11, 2], [14, 11]], PAL.obsidian.base);
-  px.poly([[18, 11], [21, 2], [25, 11]], PAL.obsidian.base);
-  // Crackling luminous moon-crystal core
-  px.glow(16, 9, 8, PAL.moon.base, 0.6);
-  px.poly([[16, 2], [20, 9], [16, 16], [12, 9]], PAL.moon.base);
-  px.poly([[16, 4], [18, 9], [16, 12], [14, 9]], PAL.moon.hi);
-  glowWindow(px, 14, 22, 4, 8, PAL.moon);
-  banner(px, 23, 18, 5, 12, team);
-  px.outline();
+  apron(px, 16, 40, 13, 4, true);
+  masonryFace(px, 8, 14, 12, 26, PAL.obsidian, 'lit', 61);
+  masonryFace(px, 20, 15, 5, 25, PAL.obsidian, 'side', 62);
+  px.pxPoly([[8, 22], [1, 17], [8, 26]], PAL.obsidian.deep);
+  px.pxPoly([[25, 22], [31, 17], [25, 26]], PAL.obsidian.deep);
+  px.pxPoly([[7, 13], [11, 2], [14, 13]], PAL.obsidian.light);
+  px.pxPoly([[18, 13], [21, 2], [25, 13]], PAL.obsidian.base);
+  px.glow(16, 9, 9, PAL.moon.base, 0.6);
+  px.pxPoly([[16, 2], [20, 9], [16, 16], [12, 9]], PAL.moon.base);
+  px.pxPoly([[16, 4], [18, 9], [16, 12], [14, 9]], PAL.moon.hi);
+  litWin(px, 12, 23, 4, 7, PAL.moon);
+  wallBanner(px, 21, 20, 5, 11, team);
+  px.outlineCrisp();
 }
 
 function drawMoonWell(px: Px, team: number): void {
-  px.contact(16, 39, 13, 4);
-  // Carved stone well basin brimming with glowing moonwater
+  apron(px, 16, 37, 14, 5, true);
   px.rect(5, 24, 22, 13, PAL.stone.shadow);
   px.bevelRect(4, 22, 24, 5, PAL.stone);
-  px.glow(16, 24, 11, PAL.moon.base, 0.5);
-  px.ellipse(16, 24, 9, 4, PAL.moon.base);
-  px.ellipse(16, 24, 6, 2.5, PAL.moon.light);
+  px.glow(16, 24, 11, PAL.moon.base, 0.55);
+  px.pxEllipse(16, 24, 9, 4, PAL.moon.base);
+  px.pxEllipse(16, 24, 6, 2.5, PAL.moon.light);
   px.px(14, 23, PAL.moon.hi);
-  px.px(18, 25, PAL.moon.hi);
-
-  // Arched vine-draped timber canopy posts
   px.rect(6, 7, 3, 16, PAL.timber.base);
   px.rect(23, 7, 3, 16, PAL.timber.base);
-  px.poly([[3, 9], [16, 2], [29, 9], [29, 11], [3, 11]], PAL.covenRoof.base);
+  px.pxPoly([[3, 9], [16, 2], [29, 9], [29, 11], [3, 11]], PAL.covenRoof.base);
   px.line(3, 9, 16, 2, PAL.covenRoof.hi);
   px.line(16, 10, 16, 20, PAL.cloth.hi);
   px.rect(14, 19, 4, 3, PAL.timber.shadow);
-  // Mossy vines & team cloth drape
-  px.px(7, 13, PAL.foliage.base);
-  px.px(8, 16, PAL.foliage.light);
-  px.px(24, 14, PAL.foliage.base);
   px.rect(12, 31, 8, 5, teamRamp(team).base);
-  px.outline();
+  px.outlineCrisp();
 }
 
 function drawDistillery(px: Px, team: number): void {
-  px.contact(32, 58, 26, 5);
-  // Obsidian alchemical boiler house
-  masonryWall(px, 8, 32, 48, 26, PAL.obsidian, 71);
-  px.rect(6, 30, 52, 4, PAL.obsidian.shadow);
-  px.rect(6, 30, 52, 1, PAL.obsidian.light);
+  apron(px, 32, 54, 27, 8, true);
+  masonryFace(px, 6, 31, 38, 25, PAL.obsidian, 'lit', 71);
+  masonryFace(px, 44, 30, 13, 25, PAL.obsidian, 'side', 72);
+  px.rect(4, 29, 55, 4, PAL.obsidian.light);
+  px.rect(4, 32, 55, 1, PAL.outline);
 
-  // Left vapor chimney puffing pale moon-mist
-  masonryWall(px, 11, 14, 9, 17, PAL.obsidian, 72);
-  px.rect(9, 12, 13, 3, PAL.obsidian.shadow);
-  px.glow(15, 7, 7, PAL.moon.light, 0.35);
-  px.ellipse(15, 7, 3, 2, PAL.moon.light);
-  px.px(17, 3, PAL.moon.hi);
+  // Left vapor chimney
+  masonryFace(px, 9, 12, 9, 18, PAL.obsidian, 'lit', 73);
+  px.rect(7, 10, 13, 3, PAL.obsidian.light);
+  px.glow(13, 6, 7, PAL.moon.light, 0.4);
+  px.pxEllipse(13, 6, 3, 2, PAL.moon.light);
+  px.px(15, 2, PAL.moon.hi);
 
-  // Gleaming hammered copper alembic dome & neck
-  px.ellipse(40, 26, 12, 8, PAL.copper.shadow);
-  px.ellipse(40, 24, 10, 6.5, PAL.copper.base);
-  px.ellipse(37, 22, 6, 3.5, PAL.copper.light);
-  px.px(35, 21, PAL.copper.hi);
-  px.rect(37, 10, 6, 10, PAL.copper.base);
-  px.rect(37, 10, 2, 10, PAL.copper.light);
-  px.bevelRect(35, 7, 10, 4, PAL.copper);
+  // Gleaming hammered copper alembic dome & condenser coil
+  px.pxEllipse(36, 25, 12, 8, PAL.copper.shadow);
+  px.pxEllipse(36, 23, 10, 6.5, PAL.copper.base);
+  px.pxEllipse(33, 21, 5.5, 3, PAL.copper.light);
+  px.px(31, 20, PAL.copper.hi);
+  px.rect(33, 9, 6, 10, PAL.copper.base);
+  px.rect(33, 9, 2, 10, PAL.copper.light);
+  px.bevelRect(31, 6, 10, 4, PAL.copper);
 
-  // Coiled copper condenser pipe dripping glowing moonstone into vat
-  px.line(44, 14, 53, 20, PAL.copper.light);
-  px.line(53, 20, 49, 26, PAL.copper.base);
-  px.line(49, 26, 53, 32, PAL.copper.shadow);
-  px.rect(46, 34, 12, 6, PAL.stone.shadow);
-  px.glow(52, 34, 8, PAL.moon.base, 0.55);
-  px.ellipse(52, 34, 5, 2, PAL.moon.base);
-  px.px(52, 31, PAL.moon.hi);
-  px.px(51, 34, PAL.moon.hi);
+  px.line(40, 13, 50, 19, PAL.copper.light);
+  px.line(50, 19, 46, 26, PAL.copper.base);
+  px.line(46, 26, 51, 34, PAL.copper.shadow);
+  px.rect(44, 36, 13, 7, PAL.obsidian.deep);
+  px.glow(50, 36, 9, PAL.moon.base, 0.6);
+  px.pxEllipse(50, 36, 5, 2, PAL.moon.base);
+  px.px(50, 32, PAL.moon.hi);
 
-  // Glowing cold moon-fire boiler furnace arch
-  px.rect(18, 42, 14, 16, PAL.obsidian.shadow);
-  px.rect(20, 44, 10, 14, PAL.shade);
-  px.glow(25, 51, 9, PAL.moon.base, 0.55);
-  px.poly([[21, 56], [25, 45], [29, 56]], PAL.moon.base);
-  px.poly([[23, 56], [25, 49], [27, 56]], PAL.moon.hi);
-
-  banner(px, 47, 41, 6, 14, team);
-  px.outline();
+  // Cold moon-fire boiler furnace
+  px.rect(16, 40, 14, 16, PAL.obsidian.shadow);
+  px.rect(18, 42, 10, 14, PAL.shade);
+  px.glow(23, 50, 10, PAL.moon.base, 0.6);
+  px.pxPoly([[19, 55], [23, 44], [27, 55]], PAL.moon.base);
+  px.pxPoly([[21, 55], [23, 48], [25, 55]], PAL.moon.hi);
+  barrel(px, 47, 48);
+  wallBanner(px, 34, 41, 6, 12, team);
+  px.outlineCrisp();
 }
 
 export const BUILDING_DRAWERS: Record<string, (px: Px, team: number) => void> = {

@@ -232,7 +232,7 @@ export class World {
     for (const p of this.projectiles) if (!p.dead) p.update(dt, this);
     this.projectiles = this.projectiles.filter(p => !p.dead);
 
-    this.separateUnits();
+    this.separateUnits(dt);
     this.clampUnits();
     this.syncSprites();
 
@@ -252,8 +252,9 @@ export class World {
     this.buildings = this.buildings.filter(b => b.alive);
   }
 
-  private separateUnits(): void {
+  private separateUnits(dt: number): void {
     const us = this.units;
+    const maxPush = Math.max(1, 46 * dt);
     for (let i = 0; i < us.length; i++) {
       const a = us[i];
       if (!a.alive) continue;
@@ -266,7 +267,8 @@ export class World {
         const d2 = dx * dx + dy * dy;
         if (d2 > minD * minD || d2 === 0) continue;
         const d = Math.sqrt(d2);
-        const push = (minD - d) / 2;
+        // Clamp per-frame push so overlapping crowds slide smoothly instead of teleport-popping
+        const push = Math.min((minD - d) * 0.45, maxPush);
         const nx = dx / d, ny = dy / d;
         const nax = a.x - nx * push, nay = a.y - ny * push;
         const nbx = b.x + nx * push, nby = b.y + ny * push;

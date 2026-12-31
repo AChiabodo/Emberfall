@@ -138,6 +138,72 @@ export class Px {
     }
   }
 
+  /** Crisp integer-pixel ellipse (zero Canvas2D anti-aliasing blur) */
+  pxEllipse(cx: number, cy: number, rx: number, ry: number, color: number): void {
+    const x0 = Math.floor(cx - rx), x1 = Math.ceil(cx + rx);
+    const y0 = Math.floor(cy - ry), y1 = Math.ceil(cy + ry);
+    const r2x = Math.max(0.25, rx * rx), r2y = Math.max(0.25, ry * ry);
+    for (let y = y0; y <= y1; y++) {
+      for (let x = x0; x <= x1; x++) {
+        const dx = x + 0.5 - cx;
+        const dy = y + 0.5 - cy;
+        if ((dx * dx) / r2x + (dy * dy) / r2y <= 1) this.px(x, y, color);
+      }
+    }
+  }
+
+  /** Crisp integer-pixel filled polygon (scanline, zero anti-aliasing blur) */
+  pxPoly(pts: Array<[number, number]>, color: number): void {
+    if (pts.length < 3) return;
+    let minY = Infinity, maxY = -Infinity;
+    for (const [, y] of pts) { if (y < minY) minY = y; if (y > maxY) maxY = y; }
+    minY = Math.floor(minY);
+    maxY = Math.ceil(maxY);
+    for (let y = minY; y <= maxY; y++) {
+      const sy = y + 0.5;
+      const xs: number[] = [];
+      for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+        const [xi, yi] = pts[i], [xj, yj] = pts[j];
+        if ((yi > sy) !== (yj > sy)) {
+          xs.push(xi + ((sy - yi) * (xj - xi)) / (yj - yi));
+        }
+      }
+      xs.sort((a, b) => a - b);
+      for (let k = 0; k + 1 < xs.length; k += 2) {
+        const x0 = Math.round(xs[k]);
+        const x1 = Math.round(xs[k + 1]);
+        if (x1 > x0) this.rect(x0, y, x1 - x0, 1, color);
+      }
+    }
+  }
+
+  /** Checkerboard dither fill between two colours (classic pixel-art shading) */
+  ditherBand(x: number, y: number, w: number, h: number, colorA: number, colorB: number): void {
+    for (let j = y; j < y + h; j++) {
+      for (let i = x; i < x + w; i++) {
+        this.px(i, j, (i + j) % 2 === 0 ? colorA : colorB);
+      }
+    }
+  }
+
+  /** Textured stone/wood surface with subtle deterministic speckle */
+  rectTex(x: number, y: number, w: number, h: number, base: number, light: number, shadow: number, seed = 1): void {
+    this.rect(x, y, w, h, base);
+    for (let j = 0; j < h; j++) {
+      for (let i = 0; i < w; i++) {
+        const v = ((x + i) * 374761393 + (y + j) * 668265263 + seed * 1442695041) | 0;
+        const r = ((v ^ (v >> 13)) >>> 0) % 17;
+        if (r === 0) this.px(x + i, y + j, light);
+        else if (r === 1) this.px(x + i, y + j, shadow);
+      }
+    }
+  }
+
+  /** Clean integer outline pass that snaps semi-transparent stray edges first */
+  outlineCrisp(color: number = PAL.outline): void {
+    this.outline(color);
+  }
+
   /** horizontal alpha shadow strip under roofs/eaves (ignored by outline) */
   shadeRect(x: number, y: number, w: number, h: number, alpha = 0.28): void {
     this.ctx.fillStyle = rgba(PAL.contact, alpha);

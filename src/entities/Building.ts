@@ -73,6 +73,8 @@ export class Building extends Entity {
       if (this.constructProgress >= 1) {
         this.underConstruction = false;
         this.hp = this.maxHp;
+        this.sprite.setAlpha(1);
+        this.sprite.setScale(1, 1);
         if (this.team === Team.Player) {
           world.host.showToast(`${this.def.name} completed`);
         }
@@ -84,6 +86,9 @@ export class Building extends Entity {
         world.emit('building-completed', { building: this });
       } else {
         this.hp = Math.max(1, Math.floor(this.maxHp * (0.3 + 0.7 * this.constructProgress)));
+        // Visually rise from foundation to completion
+        this.sprite.setAlpha(0.52 + 0.48 * this.constructProgress);
+        this.sprite.setScale(1, 0.76 + 0.24 * this.constructProgress);
       }
     } else {
       this.buildersHere = 0;

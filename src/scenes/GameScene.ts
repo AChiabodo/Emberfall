@@ -86,6 +86,12 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private boxG!: Phaser.GameObjects.Graphics;
   private targetG!: Phaser.GameObjects.Graphics;
   private nightOverlay!: Phaser.GameObjects.Rectangle;
+  private hudCam!: Phaser.Cameras.Scene2D.Camera;
+  private zoomLevel = 1;
+  private targetZoom = 1;
+  private zoomText!: Phaser.GameObjects.Text;
+  private lastChildCount = -1;
+  private ambientTimer = 0;
 
   // HUD elements
   private goldText!: Phaser.GameObjects.Text;
@@ -189,6 +195,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.pausePanel = undefined;
     this.pausedTag = undefined;
     this.targetingRally = false;
+    this.zoomLevel = 1;
+    this.targetZoom = 1;
+    this.lastChildCount = -1;
+    this.ambientTimer = 0;
     this.runner?.dispose();
     this.runner = undefined;
     this.missionOver = false;
@@ -235,6 +245,11 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
     this.cam = this.cameras.main;
     this.cam.setBounds(0, 0, WORLD_W, WORLD_H);
+    this.cam.setZoom(1);
+    // Dedicated HUD camera fixed at zoom=1 so zooming the world never scales HUD/tooltips
+    this.hudCam = this.cameras.add(0, 0, VIEW_W, VIEW_H);
+    this.hudCam.setScroll(0, 0);
+    this.hudCam.setZoom(1);
     if (this.mission) this.setupMission(this.mission, !!data?.save);
     if (data?.save) this.applySave(data.save);
     const keep = this.world.playerKeep;
@@ -275,16 +290,65 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       esc: Phaser.Input.Keyboard.KeyCodes.ESC,
       h: Phaser.Input.Keyboard.KeyCodes.H,
       pause: Phaser.Input.Keyboard.KeyCodes.P,
-      space: Phaser.Input.Keyboard.KeyCodes.SPACE
+      space: Phaser.Input.Keyboard.KeyCodes.SPACE,
+      plus: Phaser.Input.Keyboard.KeyCodes.PLUS,
+      minus: Phaser.Input.Keyboard.KeyCodes.MINUS,
+      zero: Phaser.Input.Keyboard.KeyCodes.ZERO
     }) as Record<string, Phaser.Input.Keyboard.Key>;
 
     this.input.on('pointerdown', this.onPointerDown, this);
     this.input.on('pointermove', this.onPointerMove, this);
     this.input.on('pointerup', this.onPointerUp, this);
+    this.input.on('wheel', this.onWheel, this);
+    this.syncCameras();
 
     if (!this.mission) {
-      this.showToast('Gather gold by day. When night falls, moonstone flows — and so does danger.');
+      this.showToast('Gather gold & wood by day. When night falls, moonstone flows — scroll wheel zooms.');
     }
+  }
+
+  /** Route world objects strictly to main cam and HUD/overlays strictly to hudCam (zoom=1). */
+  private syncCameras(): void {
+    const list = this.children.list;
+    if (list.length === this.lastChildCount) return;
+    this.lastChildCount = list.length;
+    for (const obj of list) {
+      const go = obj as Phaser.GameObjects.GameObject & { scrollFactorX?: number; depth?: number };
+      const isHud = go.scrollFactorX === 0 && (go.depth ?? 0) >= 19000;
+      if (isHud) {
+        this.cam.ignore(obj);
+      } else {
+        this.hudCam.ignore(obj);
+      }
+    }
+  }
+
+  /** Convert screen pointer coords to world coords safely at any zoom level. */
+  private toWorld(p: { x: number; y: number }): { x: number; y: number } {
+    const wp = this.cam.getWorldPoint(p.x, p.y);
+    return { x: wp.x, y: wp.y };
+  }
+
+  private setZoomTarget(next: number, focusScreenX = VIEW_W / 2, focusScreenY = VIEW_H / 2): void {
+    const before = this.cam.getWorldPoint(focusScreenX, focusScreenY);
+    this.targetZoom = Phaser.Math.Clamp(next, 0.6, 2.0);
+    // Apply immediately when wheeling/pressing keys for crisp cursor-anchored zoom
+    this.zoomLevel = this.targetZoom;
+    this.cam.setZoom(this.zoomLevel);
+    const after = this.cam.getWorldPoint(focusScreenX, focusScreenY);
+    this.cam.scrollX += before.x - after.x;
+    this.cam.scrollY += before.y - after.y;
+    this.zoomText?.setText(`${Math.round(this.zoomLevel * 100)}%`);
+  }
+
+  private onWheel(
+    pointer: Phaser.Input.Pointer,
+    _gameObjects: Phaser.GameObjects.GameObject[],
+    _dx: number, dy: number
+  ): void {
+    if (this.briefingOpen || this.helpOpen || this.paused) return;
+    const factor = dy > 0 ? 0.9 : 1.11;
+    this.setZoomTarget(this.targetZoom * factor, pointer.x, pointer.y);
   }
 
   update(_time: number, delta: number): void {
@@ -314,6 +378,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.drawTargeting();
     this.updateHUD(dt);
     this.updateNight();
+    this.updateAmbientFx(dt);
+    this.syncCameras();
     this.checkGameOver();
     if (this.hintText) this.hintText.setVisible(this.selected.length === 0);
     if (this.attackAlertTimer > 0) this.attackAlertTimer -= dt;
@@ -340,9 +406,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
 
     if (vx !== 0 || vy !== 0) {
-      const sp = 640 * dt;
-      this.cam.scrollX = Phaser.Math.Clamp(this.cam.scrollX + vx * sp, 0, WORLD_W - VIEW_W);
-      this.cam.scrollY = Phaser.Math.Clamp(this.cam.scrollY + vy * sp, 0, WORLD_H - VIEW_H);
+      const sp = (640 / this.zoomLevel) * dt;
+      this.cam.scrollX += vx * sp;
+      this.cam.scrollY += vy * sp;
     }
   }
 
@@ -356,6 +422,9 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       else this.openPauseMenu();
     }
     if (Phaser.Input.Keyboard.JustDown(this.keys.h) && !this.pausePanel) this.toggleHelp();
+    if (Phaser.Input.Keyboard.JustDown(this.keys.plus)) this.setZoomTarget(this.targetZoom * 1.15);
+    if (Phaser.Input.Keyboard.JustDown(this.keys.minus)) this.setZoomTarget(this.targetZoom * 0.87);
+    if (Phaser.Input.Keyboard.JustDown(this.keys.zero)) this.setZoomTarget(1);
   }
 
   private isOverHUD(p: Phaser.Input.Pointer): boolean {
@@ -384,8 +453,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     }
     if (this.isOverHUD(pointer)) return;
 
-    const wx = pointer.x + this.cam.scrollX;
-    const wy = pointer.y + this.cam.scrollY;
+    const { x: wx, y: wy } = this.toWorld(pointer);
 
     if (pointer.button === 2) {
       if (this.placing !== null || this.targetingAbility !== null || this.targetingAttackMove || this.targetingRally) {
@@ -409,15 +477,12 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private onPointerMove(pointer: Phaser.Input.Pointer): void {
     if (this.camPan) {
-      this.cam.scrollX = Phaser.Math.Clamp(
-        this.panScroll.x - (pointer.x - this.panStart.x), 0, WORLD_W - VIEW_W);
-      this.cam.scrollY = Phaser.Math.Clamp(
-        this.panScroll.y - (pointer.y - this.panStart.y), 0, WORLD_H - VIEW_H);
+      this.cam.scrollX = this.panScroll.x - (pointer.x - this.panStart.x) / this.zoomLevel;
+      this.cam.scrollY = this.panScroll.y - (pointer.y - this.panStart.y) / this.zoomLevel;
       return;
     }
     if (!this.dragging) return;
-    const wx = pointer.x + this.cam.scrollX;
-    const wy = pointer.y + this.cam.scrollY;
+    const { x: wx, y: wy } = this.toWorld(pointer);
     this.boxG.clear();
     this.boxG.lineStyle(1, PAL.boxSel, 0.9);
     this.boxG.strokeRect(
@@ -431,8 +496,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (!this.dragging) return;
     this.dragging = false;
     this.boxG.clear();
-    const wx = pointer.x + this.cam.scrollX;
-    const wy = pointer.y + this.cam.scrollY;
+    const { x: wx, y: wy } = this.toWorld(pointer);
     const moved = Math.hypot(pointer.x - this.dragStart.x, pointer.y - this.dragStart.y);
     if (moved < 6) {
       this.clickSelect(wx, wy);
@@ -548,9 +612,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private updateGhost(): void {
     if (this.placing === null || !this.ghost || !this.ghostBox) return;
-    const p = this.input.activePointer;
-    const wx = p.x + this.cam.scrollX;
-    const wy = p.y + this.cam.scrollY;
+    const { x: wx, y: wy } = this.toWorld(this.input.activePointer);
     const size = buildingDef(this.placing).size;
     const tx = Phaser.Math.Clamp(Math.floor(wx / TILE) - Math.floor((size - 1) / 2), 0, MAP_W - size);
     const ty = Phaser.Math.Clamp(Math.floor(wy / TILE) - Math.floor((size - 1) / 2), 0, MAP_H - size);
@@ -960,9 +1022,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private drawTargeting(): void {
     this.targetG.clear();
-    const p = this.input.activePointer;
-    const wx = p.x + this.cam.scrollX;
-    const wy = p.y + this.cam.scrollY;
+    const { x: wx, y: wy } = this.toWorld(this.input.activePointer);
     if (this.targetingAbility) {
       const ab = abilityDef(this.targetingAbility);
       const caster = this.selectedUnitForAbility(this.targetingAbility);
@@ -1011,6 +1071,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.moonText = this.add.text(280, 24, '0', {
       fontFamily: BODY_FONT, fontSize: '16px', color: UI_COLOR.moon
     }).setOrigin(0, 0.5).setScrollFactor(0).setDepth(20002);
+
+    this.zoomText = this.add.text(928, 24, '100%', {
+      fontFamily: BODY_FONT, fontSize: '12px', color: UI_COLOR.dim
+    }).setOrigin(1, 0.5).setScrollFactor(0).setDepth(20002);
 
     this.phaseIcon = this.add.image(972, 24, 'icon_sun')
       .setScrollFactor(0).setDepth(20002);
@@ -1600,7 +1664,49 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       ctx.fillStyle = css(teamRamp(u.team).hi);
       ctx.fillRect((u.x / TILE) * s - 1, (u.y / TILE) * s - 1, 2.5, 2.5);
     }
+    // Live camera viewport frame (scales with zoom!)
+    const wv = this.cam.worldView;
+    ctx.strokeStyle = 'rgba(240, 230, 210, 0.85)';
+    ctx.lineWidth = 1;
+    ctx.strokeRect((wv.x / WORLD_W) * MINIMAP_SIZE, (wv.y / WORLD_H) * MINIMAP_SIZE,
+      (wv.width / WORLD_W) * MINIMAP_SIZE, (wv.height / WORLD_H) * MINIMAP_SIZE);
     this.minimapTex.refresh();
+  }
+
+  /** Lightweight living embers, forge smoke and moonstone motes over completed buildings. */
+  private updateAmbientFx(dt: number): void {
+    this.ambientTimer -= dt;
+    if (this.ambientTimer > 0) return;
+    this.ambientTimer = 0.28;
+    const fog = this.world.fog;
+    for (const b of this.world.buildings) {
+      if (!b.alive || b.underConstruction) continue;
+      if (this.world.areEnemies(Team.Player, b.team) && !fog.isVisiblePixel(b.x, b.y)) continue;
+      let col: number | null = null;
+      let ox = 0, oy = -b.def.size * 10;
+      let rise = 18;
+      if (b.typeId === 'forge') { col = PAL.ember.light; ox = 16; oy = -26; rise = 26; }
+      else if (b.typeId === 'sanctum') { col = PAL.ember.hi; ox = 0; oy = -22; rise = 20; }
+      else if (b.typeId === 'distillery') { col = PAL.moon.light; ox = -18; oy = -24; rise = 24; }
+      else if (b.typeId === 'moonshrine' || b.typeId === 'moonwell') { col = PAL.moon.hi; oy = -10; rise = 18; }
+      else if (b.typeId === 'covenkeep' && this.world.dayNight.isNight) { col = PAL.moon.base; oy = -34; rise = 20; }
+      else if (b.typeId === 'keep') { col = PAL.ember.base; ox = (Math.random() < 0.5 ? -16 : 16); oy = 18; rise = 14; }
+      if (col === null) continue;
+      const mote = this.add.rectangle(
+        b.x + ox + (Math.random() - 0.5) * 10,
+        b.y + oy,
+        3, 3, col, 0.85
+      ).setDepth(b.y + 40);
+      this.hudCam.ignore(mote);
+      this.tweens.add({
+        targets: mote,
+        y: mote.y - rise,
+        x: mote.x + (Math.random() - 0.5) * 8,
+        alpha: 0,
+        duration: 900,
+        onComplete: () => mote.destroy()
+      });
+    }
   }
 
   // ==========================================================

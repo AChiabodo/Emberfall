@@ -92,7 +92,7 @@ export class TileMap {
         const m = noise(x + 999, y + 999, 12);
         if (e < 0.36) this.set(x, y, Tile.Water);
         else if (e > 0.72) this.set(x, y, Tile.Rock);
-        else if (noise(x + 500, y + 500, 7) > 0.56 && m > 0.45 && hash2(x * 3, y * 7, seed) < 0.55) {
+        else if (noise(x + 500, y + 500, 7) > 0.51 && m > 0.38 && hash2(x * 3, y * 7, seed) < 0.62) {
           this.set(x, y, Tile.Tree);
         } else if (noise(x + 77, y + 77, 10) > 0.63) {
           this.set(x, y, Tile.Dirt);
@@ -102,32 +102,37 @@ export class TileMap {
       }
     }
 
-    // Clear spawn areas
+    // Clear spawn areas and place balanced nearby gold + timber groves for every team
     const centre = { x: Math.floor(this.w / 2), y: Math.floor(this.h / 2) };
     const spawns = SPAWNS.slice(0, Math.max(2, teamCount));
+    for (const s of spawns) this.clearArea(s.x, s.y, 6);
+    this.clearArea(centre.x, centre.y, 4);
+
+    // Classic RTS base layout: guaranteed gold cluster + lush woodline right outside each Keep
+    for (const s of spawns) {
+      const mx = s.x < this.w / 2 ? 4 : -4;
+      const my = s.y < this.h / 2 ? 3 : -3;
+      this.mineCluster(s.x + mx, s.y + my, 4, rnd);
+      // Place timber grove on the opposite flank so gold & wood never collide
+      const wx = s.x < this.w / 2 ? -5 : 5;
+      const wy = s.y < this.h / 2 ? -2 : 2;
+      this.treeGrove(s.x + wx, s.y + wy, 3, rnd, s);
+      // Secondary small flanking grove slightly toward mid-map
+      this.treeGrove(s.x + mx, s.y - my * 2, 2, rnd, s);
+    }
+    this.mineCluster(centre.x, centre.y, 5, rnd);
+    // Mid-map wood expansions for late-game lumber control
+    this.treeGrove(centre.x - 10, centre.y - 6, 3, rnd);
+    this.treeGrove(centre.x + 10, centre.y + 6, 3, rnd);
+    this.treeGrove(centre.x - 10, centre.y + 8, 3, rnd);
+    this.treeGrove(centre.x + 10, centre.y - 8, 3, rnd);
+
     if (teamCount <= 2) {
-      // the two-team path is frozen byte-for-byte so existing v2 saves
-      // reload onto the same terrain
-      for (const s of spawns) this.clearArea(s.x, s.y, 6);
-      this.clearArea(centre.x, centre.y, 4);
-      this.mineCluster(spawns[0].x + 4, spawns[0].y - 3, 3, rnd);
-      this.mineCluster(spawns[1].x - 4, spawns[1].y + 3, 3, rnd);
-      this.mineCluster(centre.x, centre.y, 4, rnd);
       this.carveCorridor(spawns[0], spawns[1]);
       this.carveCorridor(spawns[0], centre);
       this.carveCorridor(spawns[1], centre);
       return;
     }
-    // >2 teams: clear every spawn, mirror a mine cluster into each corner,
-    // and connect each spawn to the centre and to its ring neighbour
-    for (const s of spawns) this.clearArea(s.x, s.y, 6);
-    this.clearArea(centre.x, centre.y, 4);
-    for (const s of spawns) {
-      const dx = s.x < this.w / 2 ? 4 : -4;
-      const dy = s.y < this.h / 2 ? 3 : -3;
-      this.mineCluster(s.x + dx, s.y + dy, 3, rnd);
-    }
-    this.mineCluster(centre.x, centre.y, 4, rnd);
     spawns.forEach((s, i) => {
       this.carveCorridor(s, centre);
       this.carveCorridor(s, spawns[(i + 1) % spawns.length]);
@@ -141,6 +146,29 @@ export class TileMap {
         const t = this.at(x, y);
         if (t === Tile.Water || t === Tile.Rock || t === Tile.Tree) {
           this.set(x, y, hash2(x, y, 3) < 0.3 ? Tile.Dirt : Tile.Grass);
+        }
+      }
+    }
+  }
+
+  /** Place a natural organic grove of choppable trees without blocking Keep footprints. */
+  private treeGrove(
+    cx: number, cy: number, radius: number, rnd: () => number,
+    avoid?: { x: number; y: number }
+  ): void {
+    for (let dy = -radius; dy <= radius; dy++) {
+      for (let dx = -radius; dx <= radius; dx++) {
+        const d = Math.hypot(dx, dy);
+        if (d > radius + 0.35) continue;
+        if (d > radius - 0.5 && rnd() < 0.38) continue;
+        const x = cx + dx;
+        const y = cy + dy;
+        if (!this.inBounds(x, y)) continue;
+        // Keep the central 5x5 Keep + starting workers square completely clear
+        if (avoid && Math.abs(x - avoid.x) <= 3 && Math.abs(y - avoid.y) <= 3) continue;
+        const t = this.at(x, y);
+        if (t === Tile.Grass || t === Tile.Dirt) {
+          this.set(x, y, Tile.Tree);
         }
       }
     }
