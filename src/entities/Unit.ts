@@ -67,9 +67,9 @@ export class Unit extends Entity {
   rank() { return rankOf(this.xp); }
 
   statsNow(): UnitStats {
-    if (this.buff && this.world.time > this.buff.until) this.buff = null;
+    const activeBuff = this.buff && this.world.time < this.buff.until ? this.buff : null;
     return unitStats(this.def, this.world.upgradesFor(this.team), this.rank(),
-      this.world.dayNight.isNight, this.buff);
+      this.world.dayNight.isNight, activeBuff);
   }
 
   speedNow(): number { return this.statsNow().speed; }
@@ -121,7 +121,13 @@ export class Unit extends Entity {
     return true;
   }
 
+  private clearResume(): void {
+    this.resumePoint = null;
+    this.resumePath = [];
+  }
+
   orderMove(wx: number, wy: number): void {
+    this.clearResume();
     this.target = null;
     this.harvestPhase = 'idle';
     this.mineTile = null;
@@ -134,6 +140,7 @@ export class Unit extends Entity {
   }
 
   orderAttackMove(wx: number, wy: number): void {
+    this.clearResume();
     this.target = null;
     this.harvestPhase = 'idle';
     this.mineTile = null;
@@ -146,7 +153,10 @@ export class Unit extends Entity {
   }
 
   orderAttack(target: Entity): void {
+    if (!this.world.areEnemies(this.team, target.team)) return;
+    this.clearResume();
     this.target = target;
+    this.failedRepaths = 0;
     this.state = 'attack';
     this.path = [];
     this.harvestPhase = 'idle';
@@ -155,6 +165,7 @@ export class Unit extends Entity {
   }
 
   orderHarvest(tx: number, ty: number): void {
+    this.clearResume();
     const world = this.world;
     const tile = world.map.at(tx, ty);
     if (tile !== Tile.Gold && tile !== Tile.Tree) {
@@ -175,6 +186,7 @@ export class Unit extends Entity {
   }
 
   orderStop(): void {
+    this.clearResume();
     this.state = 'idle';
     this.path = [];
     this.target = null;
@@ -197,6 +209,7 @@ export class Unit extends Entity {
       if (this.abilityCooldowns[k] > 0) this.abilityCooldowns[k] -= dt;
     }
     // autocast: support casters mend the most-wounded team mate in range when
+    if (this.buff && this.world.time >= this.buff.until) this.buff = null;
     // the cooldown is ready; casting never cancels the current order. Target
     // choice and effect live behind World (one rule for manual and auto casts).
     world.autoCast(this);
@@ -205,12 +218,19 @@ export class Unit extends Entity {
       case 'idle': {
         if (this.isWorker) {
           if (this.carry > 0) {
-            // a loaded worker with no orders heads home to deposit
-            const drop = world.nearestDropoff(this);
-            if (drop) {
-              this.state = 'harvest';
-              this.harvestPhase = 'toDrop';
-              this.setPathTo(world, drop.x, drop.y);
+            // a loaded worker with no orders heads home to deposit (rate-limited)
+            if (this.repathTimer <= 0) {
+              const drop = world.nearestDropoff(this);
+              if (drop) {
+                if (this.setPathTo(world, drop.x, drop.y) || this.nearDropoff(drop, TILE * 1.5)) {
+                  this.state = 'harvest';
+                  this.harvestPhase = 'toDrop';
+                  this.failedRepaths = 0;
+                } else {
+                  this.repathTimer = 0.7;
+                  this.failedRepaths++;
+                }
+              }
             }
           } else if (this.mineTile) {
             // self-heal: a lost/blocked path back to the mine must retry,
@@ -301,9 +321,17 @@ export class Unit extends Entity {
             }
           }
         } else {
-          if (this.repathTimer <= 0 || this.path.length === 0) {
+          if (this.repathTimer <= 0) {
             this.repathTimer = 0.5;
-            this.setPathTo(world, t.x, t.y);
+            if (!this.setPathTo(world, t.x, t.y)) {
+              this.failedRepaths++;
+              if (this.failedRepaths >= 3) {
+                this.orderStop();
+                break;
+              }
+            } else {
+              this.failedRepaths = 0;
+            }
           }
           this.followPath(dt);
         }
@@ -475,10 +503,17 @@ export class Unit extends Entity {
           break;
         }
         if (this.path.length === 0) {
-          this.setPathTo(world, drop.x, drop.y);
-          if (this.path.length === 0) {
-            this.state = 'idle';
-            this.harvestPhase = 'idle';
+          if (this.repathTimer <= 0) {
+            if (!this.setPathTo(world, drop.x, drop.y)) {
+              this.repathTimer = 0.7;
+              this.failedRepaths++;
+              if (this.failedRepaths >= 3) {
+                this.state = 'idle';
+                this.harvestPhase = 'idle';
+              }
+            } else {
+              this.failedRepaths = 0;
+            }
           }
         } else {
           this.followPath(dt);

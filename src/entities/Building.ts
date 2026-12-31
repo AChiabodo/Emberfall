@@ -69,10 +69,15 @@ export class Building extends Entity {
           Phaser.Math.Distance.Between(u.x, u.y, this.x, this.y) <= reach) n++;
       }
       this.buildersHere = n;
-      if (n > 0) this.constructProgress += (dt / CONSTRUCT_TIME) * Math.min(n, 3);
+      if (n > 0) {
+        const prevCap = Math.max(1, Math.floor(this.maxHp * (0.3 + 0.7 * this.constructProgress)));
+        this.constructProgress += (dt / CONSTRUCT_TIME) * Math.min(n, 3);
+        const nextCap = Math.max(1, Math.floor(this.maxHp * (0.3 + 0.7 * Math.min(1, this.constructProgress))));
+        const gain = nextCap - prevCap;
+        if (gain > 0) this.hp = Math.min(this.maxHp, this.hp + gain);
+      }
       if (this.constructProgress >= 1) {
         this.underConstruction = false;
-        this.hp = this.maxHp;
         this.sprite.setAlpha(1);
         this.sprite.setScale(1, 1);
         if (this.team === Team.Player) {
@@ -85,8 +90,7 @@ export class Building extends Entity {
         }
         world.emit('building-completed', { building: this });
       } else {
-        this.hp = Math.max(1, Math.floor(this.maxHp * (0.3 + 0.7 * this.constructProgress)));
-        // Visually rise from foundation to completion
+        // Visually rise from foundation to completion without erasing incoming damage
         this.sprite.setAlpha(0.52 + 0.48 * this.constructProgress);
         this.sprite.setScale(1, 0.76 + 0.24 * this.constructProgress);
       }

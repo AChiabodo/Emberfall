@@ -273,7 +273,11 @@ export class World {
         const nax = a.x - nx * push, nay = a.y - ny * push;
         const nbx = b.x + nx * push, nby = b.y + ny * push;
         if (this.map.canWalkPixel(nax, nay)) { a.x = nax; a.y = nay; }
+        else if (this.map.canWalkPixel(nax, a.y)) { a.x = nax; }
+        else if (this.map.canWalkPixel(a.x, nay)) { a.y = nay; }
         if (this.map.canWalkPixel(nbx, nby)) { b.x = nbx; b.y = nby; }
+        else if (this.map.canWalkPixel(nbx, b.y)) { b.x = nbx; }
+        else if (this.map.canWalkPixel(b.x, nby)) { b.y = nby; }
       }
     }
   }
@@ -318,12 +322,15 @@ export class World {
     const teams = this.activeTeams();
     const alive = (t: number): boolean =>
       this.buildings.some(b => b.alive && b.team === t) ||
-      this.units.some(u => u.alive && u.team === t && u.isWorker);
+      this.units.some(u => u.alive && u.team === t);
     // a coalition is a team plus its allies; win/lose is coalition-level
     const coal0 = [0, ...teams.filter(t => t !== 0 && this.isAllied(0, t))];
     const foes = teams.filter(t => this.areEnemies(0, t));
-    if (!coal0.some(alive)) { this.winner = foes.find(alive) ?? foes[0] ?? Team.Enemy; return; }
-    if (!foes.some(alive)) { this.winner = 0; }
+    const c0Alive = coal0.some(alive);
+    const fAlive = foes.some(alive);
+    if (!c0Alive && !fAlive) { this.winner = 0; return; }
+    if (!c0Alive) { this.winner = foes.find(alive) ?? foes[0] ?? Team.Enemy; return; }
+    if (!fAlive) { this.winner = 0; }
   }
 
   // ----------------------------------------------------------
@@ -392,9 +399,9 @@ export class World {
     return best;
   }
 
-  /** Nearest enemy of `u` within vision. Player units only see fog-visible enemies. */
+  /** Nearest enemy of `u` within vision or weapon range. Player units only see fog-visible enemies. */
   acquireTarget(u: Unit, mult = 1): Entity | null {
-    const range = u.sightPx() * mult;
+    const range = Math.max(u.sightPx(), u.statsNow().range) * mult;
     let best: Entity | null = null;
     let bd = range;
     for (const e of this.units) {
@@ -405,7 +412,7 @@ export class World {
     }
     for (const b of this.buildings) {
       if (!b.alive || !this.areEnemies(u.team, b.team)) continue;
-      if (u.team === Team.Player && !this.fog.isExplored(b.tileX, b.tileY)) continue;
+      if (u.team === Team.Player && !this.fog.isVisiblePixel(b.x, b.y)) continue;
       const d = Phaser.Math.Distance.Between(u.x, u.y, b.x, b.y) - b.radius;
       if (d <= bd) { bd = d; best = b; }
     }
@@ -441,11 +448,12 @@ export class World {
   }
 
   /** Unit-mode target: nearest own-team unit to the cast point within the click slop. */
-  unitTargetAt(caster: Unit, wx: number, wy: number, radius: number): Unit | null {
+  unitTargetAt(caster: Unit, wx: number, wy: number, radius: number, onlyWounded = false): Unit | null {
     let best: Unit | null = null;
     let bd = radius;
     for (const u of this.units) {
       if (!u.alive || !this.canHeal(caster.team, u.team)) continue;
+      if (onlyWounded && u.hp >= u.maxHp) continue;
       const d = Phaser.Math.Distance.Between(wx, wy, u.x, u.y);
       if (d <= bd) { bd = d; best = u; }
     }
@@ -489,7 +497,7 @@ export class World {
       }
     }
     for (const b of this.buildings) {
-      if (b.alive && this.areEnemies(Team.Player, b.team) && this.fog.isExplored(b.tileX, b.tileY) &&
+      if (b.alive && this.areEnemies(Team.Player, b.team) && this.fog.isVisiblePixel(b.x, b.y) &&
         wx >= b.tx * TILE && wx < (b.tx + b.def.size) * TILE &&
         wy >= b.ty * TILE && wy < (b.ty + b.def.size) * TILE) {
         list.push(b);
@@ -565,6 +573,7 @@ export class World {
   }
 
   deposit(u: Unit): void {
+    if (u.carry <= 0) return;
     const amount = Math.round(u.carry * this.incomeMulOf(u.team));
     if (u.carryKind === 'wood') {
       this.wood[u.team] += amount;
@@ -598,7 +607,12 @@ export class World {
     if (def.nightOnly && !this.dayNight.isNight) {
       return `${def.name}s can only be recruited at night`;
     }
-    if (def.tags.includes('hero') && this.countTag(b.team, 'hero') > 0) {
+    const queuedHeroes = this.buildings.reduce(
+      (n, ob) => n + (ob.alive && ob.team === b.team
+        ? ob.queue.filter(q => unitDef(q).tags.includes('hero')).length : 0),
+      0
+    );
+    if (def.tags.includes('hero') && this.countTag(b.team, 'hero') + queuedHeroes > 0) {
       return 'Your hero has already answered the call';
     }
     if (def.requires) {
@@ -732,16 +746,19 @@ export class World {
     this.emit('research-done', { team: b.team, id });
   }
 
-  /** Tier-up keeps position, queue, rally and health ratio. */
+  /** Tier-up keeps position, queue, research, rally and health ratio. */
   private tierUp(old: Building): void {
     const up = old.def.upgradesTo;
     if (!up) return;
     const ratio = old.maxHp > 0 ? old.hp / old.maxHp : 1;
+    // Release old footprint BEFORE constructing the replacement so the new building keeps occupancy
+    this.map.release(old.tx, old.ty, old.def.size);
     const nb = new Building(this, up.to, old.team, old.tx, old.ty, true);
     nb.hp = Math.max(1, Math.floor(nb.maxHp * ratio));
     nb.queue = old.queue.slice();
+    nb.trainProgress = old.trainProgress;
+    nb.research = old.research;
     nb.rally = old.rally;
-    this.map.release(old.tx, old.ty, old.def.size);
     old.alive = false;
     old.sprite.destroy();
     this.buildings = this.buildings.filter(x => x !== old);
@@ -774,15 +791,17 @@ export class World {
     // ownership comes from the registry list, never from a unit-id special case
     if (!u.def.abilities.includes(abilityId)) return `${u.def.name} cannot cast ${def.name}`;
     if ((u.abilityCooldowns[abilityId] ?? 0) > 0) return `${def.name} is still recharging`;
-    if (def.mode !== 'self' &&
+    if (def.mode === 'point' &&
       Phaser.Math.Distance.Between(u.x, u.y, wx, wy) > (def.castRange ?? 0)) {
       return `${def.name} is out of range`;
     }
     const target: AbilityTarget = { x: wx, y: wy };
     if (def.mode === 'unit') {
-      const picked = this.unitTargetAt(u, wx, wy, def.radius ?? 0);
-      if (!picked) return `${def.name} needs a valid target`;
-      if (def.requiresWounded && picked.hp >= picked.maxHp) return `${def.name} needs a wounded ally`;
+      const picked = this.unitTargetAt(u, wx, wy, def.radius ?? 0, Boolean(def.requiresWounded));
+      if (!picked) return def.requiresWounded ? `${def.name} needs a wounded ally` : `${def.name} needs a valid target`;
+      if (Phaser.Math.Distance.Between(u.x, u.y, picked.x, picked.y) > (def.castRange ?? 0)) {
+        return `${def.name} is out of range`;
+      }
       target.unit = picked;
     }
     return this.commitCast(u, abilityId, def, target);

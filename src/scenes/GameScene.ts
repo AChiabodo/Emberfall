@@ -124,6 +124,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   private cmdSig = '';
   private lastCmdSelKey = '';
   private cmdPage = 0;
+  private hoveredCmdIdx: number | null = null;
   private minimapTex!: Phaser.Textures.CanvasTexture;
   private minimapImg!: Phaser.GameObjects.Image;
   private minimapTimer = 0;
@@ -190,6 +191,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.cmdPage = 0;
     this.cmdSig = '';
     this.lastCmdSelKey = '';
+    this.cmdPage = 0;
+    this.cmdButtons = [];
+    this.minimapTimer = 0;
+    this.hoveredCmdIdx = null;
     this.toast = undefined;
     this.toastTimer = undefined;
     this.helpOpen = false;
@@ -407,17 +412,17 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   update(_time: number, delta: number): void {
     const dt = Math.min(delta / 1000, 0.05);
-    // P/SPACE are inert while a modal (briefing, field manual) is up
-    if (!this.briefingOpen && !this.helpOpen &&
+    // P/SPACE are inert while a modal (briefing, field manual, game over) is up
+    if (!this.briefingOpen && !this.helpOpen && !this.gameOverShown &&
       (Phaser.Input.Keyboard.JustDown(this.keys.pause) ||
        Phaser.Input.Keyboard.JustDown(this.keys.space))) {
       this.togglePause();
     }
     // keys stay live while paused so ESC/H can open or close menus
     this.handleKeys();
-    if (this.paused || this.helpOpen) return;
+    if (this.paused || this.helpOpen || this.gameOverShown) return;
     this.world.update(dt);
-    if (!this.gameOverShown) for (const a of this.ais) a.update(dt);
+    for (const a of this.ais) a.update(dt);
 
     if (this.runner) {
       this.runner.update();
@@ -455,7 +460,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (!this.isOverHUD(p)) {
       if (p.x < 18) vx -= 1;
       else if (p.x > VIEW_W - 18) vx += 1;
-      if (p.y < 18) vy -= 1;
+      // top band starts immediately below the top HUD bar (y < HUD_TOP is HUD)
+      if (p.y < HUD_TOP + 18) vy -= 1;
       // bottom band = the playfield strip immediately above the HUD
       else if (p.y > VIEW_H - HUD_BOTTOM - 18) vy += 1;
     }
@@ -474,7 +480,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private handleKeys(): void {
     // the briefing is a true modal: no pause menu, mode cancels or manual
-    if (this.briefingOpen) return;
+    if (this.briefingOpen || this.gameOverShown) return;
     if (Phaser.Input.Keyboard.JustDown(this.keys.esc)) {
       if (this.helpOpen) this.toggleHelp(false);
       else if (this.placing !== null || this.targetingAbility !== null || this.targetingAttackMove || this.targetingRally) this.cancelModes();
@@ -488,7 +494,14 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   }
 
   private isOverHUD(p: Phaser.Input.Pointer): boolean {
-    return p.y < HUD_TOP || p.y > VIEW_H - HUD_BOTTOM;
+    if (p.y < HUD_TOP || p.y > VIEW_H - HUD_BOTTOM) return true;
+    if (this.objBg && this.objBg.visible) {
+      const top = this.objBg.y - this.objBg.height / 2;
+      const bot = this.objBg.y + this.objBg.height / 2;
+      const op = HUD_LAYOUT.objPanel;
+      if (p.x >= op.x0 && p.x <= op.x1 && p.y >= top && p.y <= bot) return true;
+    }
+    return false;
   }
 
   // ==========================================================
@@ -828,6 +841,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
   // Pause, save & load
   // ==========================================================
   private togglePause(force?: boolean): void {
+    if (this.gameOverShown) return;
     this.paused = force ?? !this.paused;
     if (this.paused) this.tooltip?.hide();
     this.destroyPausePanel();
@@ -837,6 +851,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     this.pausedTag = this.add.text(VIEW_W / 2, 84, 'PAUSED', {
       fontFamily: DISPLAY_FONT, fontSize: '20px', fontStyle: 'bold', color: UI_COLOR.gold
     }).setOrigin(0.5).setScrollFactor(0).setDepth(30000);
+    // Route synchronously because update() early-returns while paused
+    this.routeHud([this.pausedTag]);
   }
 
   private destroyPausePanel(): void {
@@ -847,6 +863,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   /** ESC opens the full pause menu (and pauses the game). */
   private openPauseMenu(): void {
+    if (this.gameOverShown) return;
     this.cancelModes();
     this.tooltip?.hide();
     this.paused = true;
@@ -1065,6 +1082,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     for (const e of all) {
       if (!e.alive) continue;
       const isBuilding = e instanceof Building;
+      // Never leak hostile HP bars, production pips, stalled flags or carry icons through fog
+      if (this.world.areEnemies(Team.Player, e.team) && !this.world.fog.isVisiblePixel(e.x, e.y)) continue;
 
       if (e.selected) {
         g.lineStyle(2, PAL.gold.light, 0.9);
@@ -1584,6 +1603,8 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     const selKey = sel.map(e => `${e.kind}${e.id}`).join(',');
     if (selKey !== this.lastCmdSelKey) {
       this.lastCmdSelKey = selKey;
+      this.cmdPage = 0;
+      this.hoveredCmdIdx = null;
       this.tooltip?.hide();
     }
 
@@ -1743,8 +1764,19 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     slice.forEach((cell, i) => {
       const col = i % 8;
       const row = Math.floor(i / 8);
-      this.makeButton(cellX(col), cellY(row), cell.icon, cell.label, cell.cost, cell.run, cell.dim, cell.spec);
+      this.makeButton(cellX(col), cellY(row), cell.icon, cell.label, cell.cost, cell.run, cell.dim, cell.spec, i);
     });
+    if (this.hoveredCmdIdx !== null) {
+      const hovered = slice[this.hoveredCmdIdx];
+      if (hovered?.spec && this.tooltip?.state().visible) {
+        const col = this.hoveredCmdIdx % 8;
+        const row = Math.floor(this.hoveredCmdIdx / 8);
+        this.tooltip.show(hovered.spec, { x: cellX(col), y: cellY(row) - CELL_H / 2 });
+      } else {
+        this.hoveredCmdIdx = null;
+        this.tooltip?.hide();
+      }
+    }
     if (pages > 1) {
       const pc = HUD_LAYOUT.pageCtl;
       const rect = woodButton(this, (pc.x0 + pc.x1) / 2, (pc.y0 + pc.y1) / 2,
@@ -1764,16 +1796,18 @@ export class GameScene extends Phaser.Scene implements WorldHost {
 
   private makeButton(
     cx: number, cy: number, iconKey: string, label: string, cost: string,
-    cb: () => void, dim = false, spec?: TooltipSpec
+    cb: () => void, dim = false, spec?: TooltipSpec, idx?: number
   ): void {
     const slot = this.add.image(cx, cy, dim ? 'ui_slot_dim' : 'ui_slot')
       .setScrollFactor(0).setDepth(20002).setInteractive();
     slot.on('pointerover', () => {
       if (!dim) slot.setTexture('ui_slot_hover');
+      this.hoveredCmdIdx = idx ?? null;
       if (spec) this.tooltip?.show(spec, { x: cx, y: cy - CELL_H / 2 });
     });
     slot.on('pointerout', () => {
       slot.setTexture(dim ? 'ui_slot_dim' : 'ui_slot');
+      if (this.hoveredCmdIdx === idx) this.hoveredCmdIdx = null;
       this.tooltip?.hide();
     });
     const icon = this.add.image(cx, cy - 15, iconKey).setScrollFactor(0).setDepth(20003);
@@ -2095,6 +2129,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       }).setOrigin(0.5).setScrollFactor(0).setDepth(30002);
       btn.on('pointerdown', () => { sfx.click(); cbs[i](); });
     });
+    this.syncCameras();
   }
 
   /** Objective tracker panel, top-left under the resource bar. */
@@ -2127,9 +2162,10 @@ export class GameScene extends Phaser.Scene implements WorldHost {
     if (sig === this.objSig) return;
     this.objSig = sig;
     this.objText.setText(sig);
-    const h = 24 + lines.length * 17 + 16;
+    // Size background to actual wrapped height so lines never spill past the bottom border
+    const h = Math.max(44, Math.ceil(this.objText.height) + 20);
     this.objBg.setSize(300, h);
-    this.objBg.y = 58 + h / 2;
+    this.objBg.y = HUD_LAYOUT.objPanel.y0 + h / 2;
   }
 
   private checkGameOver(): void {
@@ -2167,6 +2203,7 @@ export class GameScene extends Phaser.Scene implements WorldHost {
       // keep the roster (alliance 2v2 must not silently drop to duel)
       this.scene.restart({ setup: this.world.setup.id });
     });
+    this.syncCameras();
   }
 
   // ==========================================================
